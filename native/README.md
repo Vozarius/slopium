@@ -12,7 +12,7 @@ From the repository root, prepare the pinned dependencies once:
 pwsh -NoProfile -File native/prepare-fsr.ps1
 ```
 
-Then the regular `gradlew.bat build --offline` compiles the bridge, verifies SHA-256 hashes, and packages the native DLL and AMD runtime. No download is performed by the normal Gradle build. Native artifacts are under `build/native/Release`; SDK downloads are under `build/fsr-sdk`. To compile the native bridge separately:
+Then `gradlew.bat build --offline` builds the bridge as needed, verifies SHA-256 hashes, and packages the native DLL and AMD runtime. The normal Gradle build does not download the FidelityFX SDK; Gradle plugins and dependencies must also be cached for `--offline`, or resolved separately with network access. Native artifacts are under `build/native/Release`; SDK downloads are under `build/fsr-sdk`. To compile the native bridge separately:
 
 ```powershell
 pwsh -NoProfile -File native/build.ps1 -Offline
@@ -30,4 +30,6 @@ Shared D3D12 textures are imported with `GL_EXT_memory_object_win32`; GPU fence 
 
 ## Licenses
 
-Slopium's bridge and shaders are original code under the repository license. No PFG or Screamix1/FrameGen code is bundled. AMD SDK headers retain their notices; the **AMD binary runtime has its own redistribution license**, reproduced in the release JAR as `LICENSE-AMD-FidelityFX.md`. It is not covered by Slopium's license. The complete SDK license is fetched and hash-verified along with the binaries; signed AMD binaries are redistributed unchanged.
+The Slopium FSR JNI bridge is original code under the repository license. Elsewhere in the mod, the simple frame generator includes and adapts Screamix1/FrameGen code under LGPL-3.0-or-later; its source and attribution are described in [FrameGen-NOTICE.md](../licenses/FrameGen-NOTICE.md). The terrain backend also includes separately attributed Nvidium code; see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
+AMD SDK headers retain their notices; the **AMD binary runtime has its own redistribution license**, reproduced in the release JAR as `LICENSE-AMD-FidelityFX.md`. It is not covered by Slopium's license. The complete SDK license is fetched and hash-verified along with the binaries; signed AMD binaries are redistributed unchanged.
