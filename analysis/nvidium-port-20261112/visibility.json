@@ -1,0 +1,32 @@
+[
+  {
+    "meanMaxChannelDelta": 0.22325624851975864,
+    "differentPixelsOver32": 0.0010125394097286352,
+    "scene": 0
+  },
+  {
+    "meanMaxChannelDelta": 0.335628567517475,
+    "differentPixelsOver32": 0.00185125231134935,
+    "scene": 1
+  },
+  {
+    "meanMaxChannelDelta": 0.32901664171531997,
+    "differentPixelsOver32": 0.001862116468106095,
+    "scene": 2
+  },
+  {
+    "meanMaxChannelDelta": 0.24169054970460357,
+    "differentPixelsOver32": 0.0011385636281068773,
+    "scene": 3
+  },
+  {
+    "meanMaxChannelDelta": 0.10602330578907457,
+    "differentPixelsOver32": 2.781224129726723E-4,
+    "scene": 4
+  },
+  {
+    "meanMaxChannelDelta": 0.0,
+    "differentPixelsOver32": 0.0,
+    "scene": 5
+  }
+]

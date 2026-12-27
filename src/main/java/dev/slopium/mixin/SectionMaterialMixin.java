@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 public abstract class SectionMaterialMixin {
     @WrapMethod(method="renderModel")
     private void slopium$material(BakedModel model,BlockState state,BlockPos pos,BlockPos origin,Operation<Void> original){
+        if(dev.slopium.terrain.TerrainBackend.active()){original.call(model,state,pos,origin);return;}
         boolean old=SectionMaterials.GLASS.get();SectionMaterials.GLASS.set(SectionMaterials.glass(state.getBlock()));
         try{original.call(model,state,pos,origin);}finally{SectionMaterials.GLASS.set(old);}
     }

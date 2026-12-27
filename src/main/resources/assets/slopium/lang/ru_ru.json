@@ -1,5 +1,5 @@
 {
-  "slopium.version": "Бета 18",
+  "slopium.version": "Бета 19",
   "slopium.page.frame_generation": "Генерация кадров",
   "slopium.frame_generation.unavailable": "Slopium: генерация кадров отключена: %s. Обычная отрисовка сохранена. Повторная попытка — после применения настроек.",
   "slopium.group.frame_generation": "Режим и частота вывода",
@@ -199,7 +199,7 @@
   "slopium.camera_culling": "Скрывать вне поля зрения",
   "slopium.camera_culling.tooltip": "Не рисовать частицы и выбранные модели вне камеры. Совмещается с проверкой препятствий через общий кеш видимости.",
   "slopium.gpu_glass_culling": "Дополнительный GPU-куллинг (эксперимент)",
-  "slopium.gpu_glass_culling.tooltip": "Дополнительный проход глубины для секций и стекла. Может замедлять; по умолчанию выключен. Штатный GPU-куллинг Flywheel работает отдельно.",
+  "slopium.gpu_glass_culling.tooltip": "Дополнительный проход глубины для секций и стекла. Может замедлять. NV сам проверяет видимость; отсечение секций за стеклом включает Sodium.",
   "slopium.frame_generation_mark.tooltip": "Розовая полоска на сгенерированных кадрах. Только последовательный вывод.",
   "slopium.frame_generation_multiplier.tooltip": "Верхний множитель: ×2 добавляет до 1 кадра, ×32 — до 31. Реальный результат зависит от GPU, VSync и лимитов.",
   "slopium.frame_generation_multiplier": "Максимальный множитель",
@@ -246,9 +246,9 @@
   "slopium.frame_generation.predict_title": "Slopium: прогноз движения · настоящие кадры сразу",
   "slopium.group.sections": "Куллинг секций — эксперимент",
   "slopium.visible_sections": "Рисовать только видимые секции",
-  "slopium.visible_sections.tooltip": "GPU отсеивает закрытые секции 16³ вне защищённого радиуса. Требует «GPU-куллинг». Данные чанков и тики сохраняются.",
+  "slopium.visible_sections.tooltip": "В Sodium скрывает секции 16³ вне защищённого радиуса. Требует дополнительный GPU-куллинг. В NV своя проверка; отсечение за стеклом включает Sodium.",
   "slopium.minimum_sections": "Защищённый радиус, секций",
-  "slopium.minimum_sections.tooltip": "Внутри этого радиуса — штатный Sodium. 0 защищает секцию камеры. Радиус по X/Y/Z меньше дальности прорисовки.",
+  "slopium.minimum_sections.tooltip": "Защищённый радиус X/Y/Z для дополнительного прохода Sodium. 0 защищает секцию камеры. У NV собственное отсечение.",
   "slopium.section_obstacles": "Препятствия для чанков",
   "slopium.section_obstacles.tooltip": "Непрозрачные: solid и cutout с учётом альфа-маски. Любые: также поверхности стекла и жидкостей. Геометрические проёмы сохраняются.",
   "slopium.value.SectionObstacles.OPAQUE": "За непрозрачными блоками",
@@ -278,5 +278,7 @@
   "slopium.analysis.profile": "профиль Spark",
   "slopium.analysis.export": "сохранение профилей",
   "slopium.analysis.spark_busy": "Сначала остановите текущую запись Spark. Анализатор не прерывает чужой профиль.",
-  "slopium.group.diagnostics": "Диагностика"
+  "slopium.group.diagnostics": "Диагностика",
+  "slopium.nv_terrain": "GPU-рендер мира Nvidium (эксперимент)",
+  "slopium.nv_terrain.tooltip": "GPU-рендер для совместимых NVIDIA; может работать медленнее Sodium. С шейдерами, несовместимыми форматами и отсечением секций за стеклом работает Sodium. Статус: /slopium status."
 }

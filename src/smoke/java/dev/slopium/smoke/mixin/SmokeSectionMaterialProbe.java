@@ -11,7 +11,7 @@ public abstract class SmokeSectionMaterialProbe {
     private long probe(ChunkVertexEncoder encoder,long ptr,int material,ChunkVertexEncoder.Vertex[] vertices,int section,Operation<Long> original){
         if(reported.add("any:"+encoder.getClass().getName()))com.mojang.logging.LogUtils.getLogger().info("SECTION_ENCODER {} glassContext={}",encoder.getClass(),dev.slopium.visibility.SectionMaterials.GLASS.get());
         long end=original.call(encoder,ptr,material,vertices,section);
-        if(dev.slopium.visibility.SectionMaterials.GLASS.get()){
+        if(!encoder.getClass().getName().startsWith("dev.slopium.terrain.")&&dev.slopium.visibility.SectionMaterials.GLASS.get()){
             int encoded=(org.lwjgl.system.MemoryUtil.memGetInt(ptr+16)>>>16)&255;
             if((encoded&128)==0)throw new AssertionError("Glass tag lost: "+encoder.getClass()+" material="+material+" encoded="+encoded);
             if(reported.add(encoder.getClass().getName()))com.mojang.logging.LogUtils.getLogger().info("SECTION_MATERIAL tag verified: {} material={} encoded={}",encoder.getClass(),material,encoded);

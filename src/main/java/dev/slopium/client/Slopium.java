@@ -93,7 +93,7 @@ public final class Slopium {
         if (loaded("sodiumdynamiclights")) SodiumLightBridge.clear();
         // Cached chunk light must be rebuilt when a source group is disabled/re-enabled.
         Minecraft client = Minecraft.getInstance();
-        if (terrain && loaded("sodiumdynamiclights") && client.level != null) client.levelRenderer.allChanged();
+        if (terrain && (loaded("sodiumdynamiclights") || dev.slopium.terrain.TerrainBackend.preferenceChanged()) && client.level != null) client.levelRenderer.allChanged();
     }
 
     public static boolean loaded(String id) { return ModList.get().isLoaded(id); }
@@ -114,6 +114,7 @@ public final class Slopium {
                 Minecraft.getInstance().tell(() -> Minecraft.getInstance().setScreen(new dev.slopium.benchmark.AnalysisScreen(null))); return Command.SINGLE_SUCCESS;
             }).then(Commands.literal("stop").executes(context -> {dev.slopium.benchmark.PerformanceAnalysis.cancel("stopped by command");return Command.SINGLE_SUCCESS;})))
             .then(Commands.literal("status").executes(context -> {
+                context.getSource().sendSuccess(()->Component.literal("Terrain | "+dev.slopium.terrain.TerrainBackend.status()),false);
                 context.getSource().sendSuccess(()->Component.literal(dev.slopium.visibility.SectionVisibility.status()),false);
                 context.getSource().sendSuccess(() -> Component.literal(
                     "Slopium | sources=" + SlopiumStats.indexedSources

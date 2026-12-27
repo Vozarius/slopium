@@ -1,0 +1,101 @@
+// Nvidium terrain source port and adaptations, LGPL-3.0. See THIRD_PARTY_NOTICES.md.
+package dev.slopium.terrain.sodiumCompat;
+
+
+import net.caffeinemc.mods.sodium.client.gl.attribute.GlVertexAttributeFormat;
+import net.caffeinemc.mods.sodium.client.gl.attribute.GlVertexFormat;
+import net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.Material;
+
+import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder;
+import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexType;
+import net.caffeinemc.mods.sodium.api.util.ColorABGR;
+import net.caffeinemc.mods.sodium.api.util.ColorU8;
+import net.minecraft.util.Mth;
+import org.lwjgl.system.MemoryUtil;
+
+public class NvidiumCompactChunkVertex implements ChunkVertexType {
+    public static final GlVertexFormat VERTEX_FORMAT = net.caffeinemc.mods.sodium.client.gl.attribute.GlVertexFormat.builder(16).build();
+
+    public static final int STRIDE = 16;
+    public static final NvidiumCompactChunkVertex INSTANCE = new NvidiumCompactChunkVertex();
+
+    private static final int POSITION_MAX_VALUE = 65536;
+    public static final int TEXTURE_MAX_VALUE = 32768;
+
+    private static final float MODEL_ORIGIN = 8.0f;
+    private static final float MODEL_RANGE = 32.0f;
+    private static final float MODEL_SCALE = MODEL_RANGE / POSITION_MAX_VALUE;
+    private static final float MODEL_SCALE_INV = POSITION_MAX_VALUE / MODEL_RANGE;
+    private static final float TEXTURE_SCALE = (1.0f / TEXTURE_MAX_VALUE);
+
+
+    public float getTextureScale() {
+        return TEXTURE_SCALE;
+    }
+
+    public float getPositionScale() {
+        return MODEL_SCALE;
+    }
+
+    public float getPositionOffset() {
+        return -MODEL_ORIGIN;
+    }
+
+    @Override
+    public GlVertexFormat getVertexFormat() {
+        return VERTEX_FORMAT;
+    }
+
+    @Override
+    public ChunkVertexEncoder getEncoder() {
+        return (ptr, material, vertices, sectionIndex) -> {
+            for(var vertex:vertices){
+            if(!Float.isFinite(vertex.x+vertex.y+vertex.z)||vertex.x< -8||vertex.x>=24||vertex.y< -8||vertex.y>=24||vertex.z< -8||vertex.z>=24)
+                dev.slopium.terrain.TerrainBackend.unsupported("Vertex outside NV compact coordinate range");
+            if(!Float.isFinite(vertex.u)||!Float.isFinite(vertex.v)||vertex.u<0||vertex.v<0||vertex.u>=2||vertex.v>=2||!Float.isFinite(vertex.ao))
+                dev.slopium.terrain.TerrainBackend.unsupported("Texture coordinates or lighting outside NV compact range");
+            if((vertex.color>>>24)!=255)dev.slopium.terrain.TerrainBackend.unsupported("Per-vertex alpha requires Sodium vertex pipeline");
+            int light = compactLight(vertex.light);
+
+            MemoryUtil.memPutInt(ptr + 0, (encodePosition(vertex.x) << 0) | (encodePosition(vertex.y) << 16));
+            MemoryUtil.memPutInt(ptr + 4, (encodePosition(vertex.z) << 0) | ((material & 255) << 16) | ((light&0xFF)<<24));
+            MemoryUtil.memPutInt(ptr + 8, (encodeColor(vertex.color, vertex.ao) << 0) | (((light>>8)&0xFF) << 24));
+            MemoryUtil.memPutInt(ptr + 12, encodeTexture(vertex.u, vertex.v));
+
+            ptr+=STRIDE;
+            }
+            return ptr;
+        };
+    }
+
+
+    private static int compactLight(int light) {
+        int sky = Mth.clamp((light >>> 16) & 0xFF, 8, 248);
+        int block = Mth.clamp((light >>>  0) & 0xFF, 8, 248);
+
+        return (block << 0) | (sky << 8);
+    }
+
+    private static int encodePosition(float v) {
+        return (int) ((MODEL_ORIGIN + v) * MODEL_SCALE_INV);
+    }
+
+
+
+
+    private static int encodeColor(int color, float brightness) {
+
+
+        int r = ColorU8.normalizedFloatToByte(ColorU8.byteToNormalizedFloat(ColorABGR.unpackRed(color)) * brightness);
+        int g = ColorU8.normalizedFloatToByte(ColorU8.byteToNormalizedFloat(ColorABGR.unpackGreen(color)) * brightness);
+        int b = ColorU8.normalizedFloatToByte(ColorU8.byteToNormalizedFloat(ColorABGR.unpackBlue(color)) * brightness);
+
+        return ColorABGR.pack(r, g, b, 0x00);
+    }
+
+
+    private static int encodeTexture(float u, float v) {
+        return ((Math.round(u * TEXTURE_MAX_VALUE) & 0xFFFF) << 0) |
+                ((Math.round(v * TEXTURE_MAX_VALUE) & 0xFFFF) << 16);
+    }
+}

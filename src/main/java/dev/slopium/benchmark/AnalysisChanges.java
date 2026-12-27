@@ -8,7 +8,7 @@ public record AnalysisChanges(boolean terrain,boolean frameGeneration,boolean bl
         boolean terrain=false,fg=false,filter=false;
         for(var e:b.entrySet())if(!e.getValue().equals(a.get(e.getKey()))){
             var k=e.getKey();
-            terrain|=k.equals("enabled")||k.equals("createLight")||k.equals("sableLight");
+            terrain|=k.equals("enabled")||k.equals("nvidiumTerrain")||k.equals("createLight")||k.equals("sableLight");
             fg|=k.startsWith("frameGeneration");
             filter|=k.startsWith("processedBlock");
         }

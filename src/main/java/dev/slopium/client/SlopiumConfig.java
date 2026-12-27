@@ -14,6 +14,7 @@ public final class SlopiumConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static volatile SlopiumConfig instance;
     public volatile boolean enabled = true;
+    public volatile boolean nvidiumTerrain = true;
     public volatile dev.slopium.framegen.FrameGenerationMode frameGenerationMode = dev.slopium.framegen.FrameGenerationMode.OFF;
     public int frameGenerationTargetFps = 0;
     public int frameGenerationInputFps = 0;

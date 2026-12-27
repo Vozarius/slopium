@@ -29,6 +29,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
                     .addOption(builder.createExternalButtonOption(id("performance_analysis")).setName(text("analysis.title")).setTooltip(text("analysis.tooltip"))
                         .setScreenConsumer(parent->net.minecraft.client.Minecraft.getInstance().setScreen(new dev.slopium.benchmark.AnalysisScreen(parent))))
                     .addOption(bool(builder, "enabled", v -> c.enabled = v, () -> c.enabled, true, true))
+                    .addOption(bool(builder, "nv_terrain", v->c.nvidiumTerrain=v, ()->c.nvidiumTerrain, true, true))
                     .addOption(bool(builder, "camera_culling", v -> c.cameraCulling = v, () -> c.cameraCulling, false, true))
                     .addOption(bool(builder, "gpu_glass_culling", v -> c.gpuGlassCulling = v, () -> c.gpuGlassCulling, false, true))
                     .addOption(bool(builder, "pause_xaero_benchmark", v -> c.pauseXaeroBenchmark = v, () -> c.pauseXaeroBenchmark, false, Slopium.loaded("xaeroworldmap"))))

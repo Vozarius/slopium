@@ -19,6 +19,7 @@ import net.neoforged.neoforge.common.NeoForge;
 final class SmokeWorldFrames {
     private final SmokeSectionWorld sections=Boolean.getBoolean("slopium.sectionSmoke")?new SmokeSectionWorld():null;
     private final SmokeAnalysis analysis=Boolean.getBoolean("slopium.analysisSmoke")?new SmokeAnalysis():null;
+    private final SmokeNvWorld nv=Boolean.getBoolean("slopium.nvSmoke")?new SmokeNvWorld():null;
     private final SmokeWorldOwnership ownership=new SmokeWorldOwnership();
     private final SmokeParallelFrames parallel=Boolean.getBoolean("slopium.asyncSmoke")?new SmokeParallelFrames():null;
     private boolean started;
@@ -51,9 +52,9 @@ final class SmokeWorldFrames {
         if(!started&&mc.screen instanceof TitleScreen&&mc.getOverlay()==null) {
             if(sections!=null)SmokeGpuSectionChecks.run();
             started=true;mc.options.pauseOnLostFocus=false;mc.options.enableVsync().set(false);mc.options.framerateLimit().set(260);
-            mc.options.renderDistance().set(4);mc.options.simulationDistance().set(5);mc.options.bobView().set(false);
+            mc.options.renderDistance().set(nv!=null?12:4);mc.options.simulationDistance().set(5);mc.options.bobView().set(false);
             mc.options.graphicsMode().set(net.minecraft.client.GraphicsStatus.FANCY);
-            var c=SlopiumConfig.get();c.frameGenerationMode=FrameGenerationMode.OFF;
+            var c=SlopiumConfig.get();c.frameGenerationMode=FrameGenerationMode.OFF;if(nv!=null)c.nvidiumTerrain=false;
             String reuse=System.getProperty("slopium.sectionSmokeReuse");
             if((sections!=null||analysis!=null)&&reuse!=null){
                 if(!reuse.matches("framegen-beta2-[0-9]+"))throw new AssertionError("Only isolated generated test worlds may be reused");
@@ -66,7 +67,7 @@ final class SmokeWorldFrames {
         if(mc.level!=null&&mc.player!=null) {
             mc.setWindowActive(true);
             // Continuous slow rotation exercises changing camera matrices on generated frames.
-            mc.player.setYRot(analysis!=null?0:sections!=null&&sections.fixedYaw()!=null?sections.fixedYaw():(float)(6*Math.sin(++phaseTicks*Math.PI/80)));mc.player.setXRot(0);
+            mc.player.setYRot(nv!=null?nv.yaw():analysis!=null?0:sections!=null&&sections.fixedYaw()!=null?sections.fixedYaw():(float)(6*Math.sin(++phaseTicks*Math.PI/80)));mc.player.setXRot(0);
             if(warmup++==100) {
                 var server=mc.getSingleplayerServer();
                 server.execute(()->{
@@ -107,9 +108,10 @@ final class SmokeWorldFrames {
         if(sceneFailure!=null)throw new AssertionError("Test scene setup failed",sceneFailure);
         var mc=Minecraft.getInstance();
         if(!started||mc.level==null||mc.player==null||mc.screen!=null||warmup<200||!sceneReady||mc.player.getY()<290||
-            (sections==null&&!mc.level.getBlockState(new net.minecraft.core.BlockPos(0,301,14)).is(net.minecraft.world.level.block.Blocks.BRICKS)))return;
+            (nv==null&&sections==null&&!mc.level.getBlockState(new net.minecraft.core.BlockPos(0,301,14)).is(net.minecraft.world.level.block.Blocks.BRICKS)))return;
         if(analysis!=null){analysis.frame();return;}
         if(sections!=null){sections.frame();return;}
+        if(nv!=null){nv.frame();return;}
         if(!ownership.frame())return;
         if(Boolean.getBoolean("slopium.optimizationSmoke")){
             LogUtils.getLogger().info("SLOPIUM_WORLD: optimization ownership lifecycle completed");

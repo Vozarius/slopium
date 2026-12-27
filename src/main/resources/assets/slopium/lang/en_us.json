@@ -1,5 +1,5 @@
 {
-  "slopium.version": "Beta 18",
+  "slopium.version": "Beta 19",
   "slopium.page.frame_generation": "Frame generation",
   "slopium.frame_generation.unavailable": "Slopium: frame generation disabled: %s. Normal rendering continues. Apply settings to retry.",
   "slopium.group.frame_generation": "Mode and presentation rate",
@@ -199,7 +199,7 @@
   "slopium.camera_culling": "Hide outside the camera view",
   "slopium.camera_culling.tooltip": "Skip particles and selected models outside the camera. Combines with obstacle checks through shared visibility storage.",
   "slopium.gpu_glass_culling": "Extra GPU culling (experimental)",
-  "slopium.gpu_glass_culling.tooltip": "Extra depth pass for sections and glass. May cost performance; off by default. Flywheel keeps its own GPU culling.",
+  "slopium.gpu_glass_culling.tooltip": "Extra depth pass for sections and glass. May reduce performance. NV terrain uses its own visibility; glass section culling switches to Sodium.",
   "slopium.frame_generation_mark.tooltip": "Pink stripe on generated frames. Sequential output only.",
   "slopium.frame_generation_multiplier.tooltip": "Maximum multiplier: ×2 adds up to 1 frame, ×32 up to 31. Actual output depends on GPU, VSync and caps.",
   "slopium.frame_generation_multiplier": "Maximum multiplier",
@@ -246,9 +246,9 @@
   "slopium.frame_generation.predict_title": "Slopium: motion prediction · real frames first",
   "slopium.group.sections": "Section culling — experimental",
   "slopium.visible_sections": "Draw only visible sections",
-  "slopium.visible_sections.tooltip": "GPU culls hidden 16³ sections beyond the protected radius. Requires GPU culling. Chunk data and ticks remain unchanged.",
+  "slopium.visible_sections.tooltip": "With Sodium, cull hidden 16³ sections beyond the protected radius. Requires extra GPU culling. NV terrain uses its own visibility; glass switches to Sodium.",
   "slopium.minimum_sections": "Protected radius, sections",
-  "slopium.minimum_sections.tooltip": "Normal Sodium behaviour within this X/Y/Z radius. 0 protects the camera section. Must be below view distance.",
+  "slopium.minimum_sections.tooltip": "Protected X/Y/Z radius for Sodium's extra section pass. 0 protects the camera section. NV terrain uses its own culling.",
   "slopium.section_obstacles": "Section obstacles",
   "slopium.section_obstacles.tooltip": "Opaque: solid and cutout surfaces with alpha discard. Any: also glass and fluid surfaces. Geometric openings remain open.",
   "slopium.value.SectionObstacles.OPAQUE": "Behind opaque blocks",
@@ -278,5 +278,7 @@
   "slopium.analysis.profile": "Spark profile",
   "slopium.analysis.export": "saving profiles",
   "slopium.analysis.spark_busy": "Stop the current Spark recording first. The analyzer leaves existing profiles untouched.",
-  "slopium.group.diagnostics": "Diagnostics"
+  "slopium.group.diagnostics": "Diagnostics",
+  "slopium.nv_terrain": "Nvidium GPU terrain (experimental)",
+  "slopium.nv_terrain.tooltip": "GPU terrain renderer for compatible NVIDIA hardware; may be slower than Sodium. Shaders, incompatible formats and glass section culling use Sodium. See /slopium status."
 }

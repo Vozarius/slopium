@@ -67,7 +67,14 @@
     "AnalysisWindowMixin",
     "KineticCleanColorMixin",
     "KineticEffectsAccess",
-    "KineticStressAccess"
+    "KineticStressAccess",
+    "TerrainLightAccess",
+    "TerrainManagerMixin",
+    "TerrainSectionMixin",
+    "TerrainOutputMixin",
+    "TerrainUploadMixin",
+    "TerrainFrameMixin",
+    "TerrainContextMixin"
   ],
   "injectors": {
     "defaultRequire": 1

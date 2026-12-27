@@ -41,6 +41,11 @@ neoForge {
             if (project.hasProperty('zgcSmoke')) jvmArgument '-XX:+UseZGC'
             if (project.hasProperty('analysisSmoke')) jvmArgument '-Dslopium.analysisSmoke=true'
             if (project.hasProperty('optimizationSmoke')) jvmArgument '-Dslopium.optimizationSmoke=true'
+            if (project.hasProperty('nvSmoke')) jvmArgument '-Dslopium.nvSmoke=true'
+            if (project.hasProperty('nvAbOnly')) jvmArgument '-Dslopium.nvAbOnly=true'
+            if (project.hasProperty('nvNoDiagnostics')) jvmArgument '-Dslopium.nvNoDiagnostics=true'
+            if (project.hasProperty('nvValidationOnly')) jvmArgument '-Dslopium.nvValidationOnly=true'
+            if (project.hasProperty('forceSodium')) jvmArgument '-Dslopium.forceSodium=true'
             if (project.hasProperty('worldSmoke')) jvmArgument '-Dslopium.worldSmoke=true'
             if (project.hasProperty('inputSmoke')) jvmArgument '-Dslopium.inputSmoke=true'
             if (project.hasProperty('fastSmoke')) jvmArgument '-Dslopium.fastSmoke=true'
@@ -141,7 +146,7 @@ def nativeFsr = tasks.register('buildNativeFsr', Exec) {
 }
 tasks.named('processResources') { dependsOn nativeFsr }
 tasks.named('jar') {
-    archiveVersion = 'beta-18'
+    archiveVersion = 'beta-19'
     from('LICENSE') { rename { 'LICENSE-slopium' } }
     from('licenses') { into 'licenses' }
     from('src/main/java/dev/slopium/framegen/reference') { into 'sources/dev/slopium/framegen/reference' }
@@ -150,8 +155,9 @@ tasks.named('jar') {
 
 java.withSourcesJar()
 tasks.named('sourcesJar') {
-    archiveVersion = 'beta-18'
-    from('LICENSE'); from('README.md')
+    archiveVersion = 'beta-19'
+    from('LICENSE'); from('README.md'); from('THIRD_PARTY_NOTICES.md')
+    from('docs/BETA19_TESTS.ru.md') { into 'docs' }
     from('licenses') { into 'licenses' }
     from('native') { into 'native' }
     from('build.gradle'); from('settings.gradle'); from('gradle.properties')

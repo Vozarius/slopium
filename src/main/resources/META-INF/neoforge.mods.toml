@@ -1,6 +1,6 @@
 modLoader="javafml"
 loaderVersion="[4,)"
-license="MIT (Slopium); LGPL-3.0-or-later (FrameGen adaptation); AMD runtime: LICENSE-AMD-FidelityFX.md"
+license="MIT (Slopium); LGPL-3.0 (Nvidium terrain source port); LGPL-3.0-or-later (FrameGen adaptation); AMD runtime: LICENSE-AMD-FidelityFX.md"
 
 [[mods]]
 modId="slopium"

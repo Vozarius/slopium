@@ -1,0 +1,40 @@
+[
+  {
+    "backend": "Sodium",
+    "frames": 7376,
+    "seconds": 6.0000126,
+    "fps": 1229.3307517387548,
+    "p50Ms": 0.7123,
+    "p95Ms": 1.3721
+  },
+  {
+    "backend": "NV",
+    "frames": 6798,
+    "seconds": 6.0007635,
+    "fps": 1132.855844093839,
+    "p50Ms": 0.7966,
+    "p95Ms": 1.3983,
+    "opaqueAndVisibilityGpuMs": 0.2797581307429771,
+    "translucentGpuMs": 0.011042276713048044,
+    "visibilityGpuMs": 0.01951072268907563
+  },
+  {
+    "backend": "NV",
+    "frames": 6651,
+    "seconds": 6.0007775,
+    "fps": 1108.3563754863433,
+    "p50Ms": 0.8079,
+    "p95Ms": 1.4513,
+    "opaqueAndVisibilityGpuMs": 0.285173177125439,
+    "translucentGpuMs": 0.01034422529984759,
+    "visibilityGpuMs": 0.019029502982107354
+  },
+  {
+    "backend": "Sodium",
+    "frames": 7835,
+    "seconds": 6.0002961,
+    "fps": 1305.7688936384322,
+    "p50Ms": 0.6865,
+    "p95Ms": 1.1682
+  }
+]

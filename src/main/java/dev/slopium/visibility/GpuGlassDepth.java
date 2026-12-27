@@ -24,6 +24,7 @@ public final class GpuGlassDepth {
     private GpuGlassDepth() {}
     public static RenderContext context(RenderContext next) { var old=context;context=next;return old; }
     public static boolean available() {
+        if(dev.slopium.terrain.TerrainBackend.active()){state="NV terrain: CPU fallback for glass model policy";return false;}
         if(GpuSections.requested()){state="shared section GPU pass";return false;}
         var c=SlopiumConfig.get();var mc=Minecraft.getInstance();
         if(!ProcessedBlocks.all()||!c.enabled||!c.gpuGlassCulling||!c.occludeFlywheel||!c.flywheelAnyBlock||c.disableFlywheelRendering) return false;
