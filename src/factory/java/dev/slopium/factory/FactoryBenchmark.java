@@ -44,8 +44,17 @@ public final class FactoryBenchmark {
     private final List<BlockPos> machines = new ArrayList<>();
     private boolean started, building, measuring;
     private volatile boolean placed;
+    private static boolean metroTest() { return MODE.equals("metro") || MODE.equals("district"); }
+    private static boolean cityTest() { return MODE.equals("city") || metroTest(); }
     private static boolean panelTest() { return MODE.equals("panels") || MODE.equals("near"); }
     private boolean panelView;
+    private static final boolean REVERSE = metroTest() && Boolean.getBoolean("slopium.factoryReverse");
+    private void profile(boolean city) throws Exception {
+        var dispatcher = net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher();
+        String action = city ? "city" : "restore";
+        if (dispatcher.execute("slopium factory " + action, net.neoforged.neoforge.client.ClientCommandHandler.getSource()) != 1)
+            throw new AssertionError(action);
+    }
     private volatile Throwable failure;
     private long warmup, start, last, firstTick;
     private int phase;
@@ -125,7 +134,7 @@ public final class FactoryBenchmark {
             started = true;
             if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE)
                 || ModList.get().isLoaded("slopium") == MODE.equals("baseline")) throw new AssertionError("Wrong profile");
-            if (!MODE.equals("baseline") && !MODE.equals("city") && !panelTest()) configure();
+            if (!MODE.equals("baseline") && !cityTest() && !panelTest()) configure();
             mc.options.pauseOnLostFocus = false;
             mc.options.enableVsync().set(false);
             mc.options.framerateLimit().set(260);
@@ -157,10 +166,10 @@ public final class FactoryBenchmark {
                 } catch (Throwable ex) { failure = ex; }
             });
         }
-        mc.player.setYRot(phase == 1 && !MODE.equals("city") && !panelTest() ? 90 : -90);
+        mc.player.setYRot(phase == 1 && !cityTest() && !panelTest() ? 90 : -90);
         if (panelTest() && warmup != 0 && System.nanoTime()-warmup > 40_000_000_000L) panelView=true;
         mc.player.setXRot(panelView && !MODE.equals("near") ? -56 : 10);
-        if (MODE.equals("near")) mc.player.setYRot(-90 + (float)(8*Math.sin(mc.player.tickCount*Math.PI/50)));
+        if (MODE.equals("near") || metroTest()) mc.player.setYRot(-90 + (float)(8*Math.sin(mc.player.tickCount*Math.PI/50)));
     }
 
     private static void configure() {
@@ -254,6 +263,22 @@ public final class FactoryBenchmark {
         // The isolated 25th conveyor has no connections and no source in the original file.
         level.setBlock(ORIGIN.offset(9,11,40), BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:creative_motor"))
             .defaultBlockState().setValue(BlockStateProperties.FACING, net.minecraft.core.Direction.DOWN), 3);
+        if (MODE.equals("district")) {
+            // Four powered banks under factory04, 192 independent rows. The fixture
+            // lets Create propagate rotation. No synthetic speeds or simulated ticks.
+            var shaft = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:shaft"))
+                .defaultBlockState().setValue(BlockStateProperties.AXIS, net.minecraft.core.Direction.Axis.X);
+            var motor = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:creative_motor"))
+                .defaultBlockState().setValue(BlockStateProperties.FACING, net.minecraft.core.Direction.EAST);
+            for (int y : new int[]{56,60,64,66}) for (int z=100;z<148;z++) {
+                for (int x=24;x<88;x++) {
+                    var p = new BlockPos(x,y,z);
+                    level.setBlock(p,shaft,2 | 16 | 64);
+                    machines.add(p);
+                }
+                level.setBlock(new BlockPos(23,y,z),motor,3);
+            }
+        }
         LOG.info("FACTORY placed {} kinetics", machines.size());
     }
 
@@ -269,11 +294,14 @@ public final class FactoryBenchmark {
         if (!placed || mc.player == null || mc.level == null || mc.screen != null || mc.getOverlay() != null) return;
         try {
             long now = System.nanoTime();
-            if (warmup == 0) warmup = now;
+            if (warmup == 0) {
+                if (REVERSE && phase == 0) profile(true);
+                warmup = now;
+            }
             if (!measuring) {
-                if (now - warmup < (phase == 0 ? 55L : 6L) * 1_000_000_000L) return;
+                if (now - warmup < (phase == 0 ? 55L : metroTest() ? 12L : 6L) * 1_000_000_000L) return;
                 inspect(mc);
-                if (MODE.equals("telemetry") || (MODE.equals("near") && phase == 0)) {
+                if (MODE.equals("telemetry") || ((MODE.equals("near") || metroTest()) && phase == 0)) {
                     var dispatcher=net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher();
                     String action=switch(phase){case 0 -> "start";case 1 -> "mark";default -> "stop";};
                     if(dispatcher.execute("slopium telemetry "+action,
@@ -310,7 +338,7 @@ public final class FactoryBenchmark {
             renderCost += now-renderStart;
             if (load != null) load.sample(now,times.size(),tickCost,renderCost,gpuSpan,stages);
             last = now;
-            long seconds = 10;
+            long seconds = metroTest() ? 20 : 10;
             if (phase == 2) {
                 if (Boolean.getBoolean("slopium.factorySustained")) seconds = 120;
                 else if (Boolean.getBoolean("slopium.factoryLong")) seconds = 60;
@@ -355,15 +383,15 @@ public final class FactoryBenchmark {
             try (var shot = Screenshot.takeScreenshot(mc.getMainRenderTarget())) { shot.writeToFile(Path.of(output + ".png")); }
             measuring = false;
             warmup = 0;
-            if (MODE.equals("near") && phase == 2)
+            if ((MODE.equals("near") || metroTest()) && phase == 2)
                 net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher().execute("slopium telemetry stop",
                     net.neoforged.neoforge.client.ClientCommandHandler.getSource());
-            if (++phase == 3) mc.stop();
-            else if (MODE.equals("city") || panelTest()) {
-                var dispatcher = net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher();
-                String action = phase == 1 ? "city" : "restore";
-                if (dispatcher.execute("slopium factory " + action, net.neoforged.neoforge.client.ClientCommandHandler.getSource()) != 1)
-                    throw new AssertionError(action);
+            if (++phase == 3) {
+                if (REVERSE) profile(false);
+                mc.stop();
+            }
+            else if (cityTest() || panelTest()) {
+                profile((phase == 1) != REVERSE);
             }
         } catch (Exception ex) { throw new AssertionError("Factory trial failed", ex); }
     }
@@ -385,6 +413,9 @@ public final class FactoryBenchmark {
             LOG.info("FACTORY panel active links={}",links);
             if (links != 648 || !panelView) throw new AssertionError("Incomplete panel wall");
         }
+        if (MODE.equals("district") && (running.getOrDefault("create:shaft",0) < 12288 + 153
+                || storage.getAllVisuals().size() < 11500))
+            throw new AssertionError("Incomplete district load");
         if (running.getOrDefault("create:mechanical_drill",0) != 196 || running.getOrDefault("create:belt",0) != 1415
             || running.getOrDefault("create:chain_conveyor",0) != 25 || running.getOrDefault("create:shaft",0) < 153
             // Panel benchmark checks all 648 paths and the running machines above. Looking

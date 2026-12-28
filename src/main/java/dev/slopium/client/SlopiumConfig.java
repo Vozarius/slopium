@@ -64,6 +64,7 @@ public final class SlopiumConfig {
     public int itemRenderDistance = 64;
     public volatile boolean limitBlockEntityRendering = false;
     public int blockEntityRenderDistance = 64;
+    public volatile boolean budgetXaeroWriter;
     public volatile boolean pauseXaeroBenchmark = false;
     public volatile boolean disableEntityShadows = false;
     public volatile boolean throttleFlywheelDistance = false;
@@ -122,7 +123,7 @@ public final class SlopiumConfig {
         createVisualInterval = 4;
         distanceCreateTicks = true;
         freezeCreateClientTicks = throttleHiddenCreate = occludeCreateTicks = tickAnyBlock = false;
-        spatialCulling = cityCadence = false;
+        budgetXaeroWriter = spatialCulling = cityCadence = false;
         createTickDistance = 8;
         createTickInterval = 5;
         cacheParticleLight = particleBudget = true;
@@ -138,15 +139,18 @@ public final class SlopiumConfig {
         enabled = distanceCreateTicks = cityCadence = true;
         freezeCreateClientTicks = throttleHiddenCreate = occludeCreateTicks = false;
         frameGenerationMode = dev.slopium.framegen.FrameGenerationMode.OFF;
-        createTickDistance = 8;
-        createTickInterval = 10;
+        createTickDistance = 4;
+        createTickInterval = 20;
+        budgetXaeroWriter = true;
+        // The extra depth pass otherwise redraws solid, cutout and translucent terrain.
+        visibleSections = gpuGlassCulling = false;
         factoryConnectionRange = factoryItemRange = factoryBulbRange = true;
         // Optional: dense offscreen cells only. A mostly visible wall costs more tests than it saves.
-        factoryConnectionDistance = Math.min(factoryConnectionDistance, 2);
-        factoryItemDistance = Math.min(factoryItemDistance, 10);
-        factoryBulbDistance = Math.min(factoryBulbDistance, 12);
+        factoryConnectionDistance = 0;
+        factoryItemDistance = Math.min(factoryItemDistance, 4);
+        factoryBulbDistance = Math.min(factoryBulbDistance, 8);
         limitBlockEntityRendering = true;
-        blockEntityRenderDistance = Math.min(blockEntityRenderDistance, 32);
+        blockEntityRenderDistance = Math.min(blockEntityRenderDistance, 18);
         throttleCreateVisuals = true;
         createVisualDistance = Math.min(createVisualDistance, 16);
         createVisualInterval = Math.max(createVisualInterval, 6);
@@ -238,7 +242,7 @@ public final class SlopiumConfig {
         factoryConnectionDistance = Math.clamp(factoryConnectionDistance, 0, 512);
         factoryBulbDistance = Math.clamp(factoryBulbDistance, 0, 512);
         createTickDistance = Math.clamp(createTickDistance, 0, 512);
-        createTickInterval = Math.clamp(createTickInterval, 2, 10);
+        createTickInterval = Math.clamp(createTickInterval, 2, 20);
         itemImpostorDistance = Math.clamp(itemImpostorDistance, 0, 512);
         createVisualDistance = Math.clamp(createVisualDistance, 0, 512);
         createVisualInterval = Math.clamp(createVisualInterval, 2, 10);

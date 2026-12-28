@@ -18,6 +18,8 @@
     "AmbientCutMixin",
     "ItemRenderBudgetMixin",
     "XaeroMapTimingMixin",
+    "XaeroWriterMixin",
+    "ClientTickTimingMixin",
     "XaeroBenchmarkMixin",
     "SodiumBlockEntityBudgetMixin",
     "SodiumMeshWorkersMixin",

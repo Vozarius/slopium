@@ -19,7 +19,10 @@ public abstract class SmartBlockEntityMixin implements CreateState {
     private void slopium$wakeOnUpdate(CallbackInfo ci) {
         var be = (SmartBlockEntity) (Object) this;
         if (be.getLevel() != null && be.getLevel().isClientSide) {
-            ((TrackedBlockEntity) be).slopium$tickGate().wake(be.getLevel().getGameTime(), SlopiumConfig.get().hiddenGraceTicks);
+            var c = SlopiumConfig.get();
+            int grace = dev.slopium.visibility.TickGate.grace(c.enabled && c.distanceCreateTicks && c.cityCadence,
+                c.createTickInterval, c.hiddenGraceTicks);
+            ((TrackedBlockEntity) be).slopium$tickGate().wake(be.getLevel().getGameTime(), grace);
         }
     }
 }

@@ -1,6 +1,6 @@
 {
   "slopium.version": "Beta 21",
-  "slopium.factory.city": "City mode. Distant machinery updates less often. Panel lines show up close and when targeted. Frame generation off. Undo with /slopium factory restore.",
+  "slopium.factory.city": "City mode. Distant machinery and Xaero map scans update less often. Detail range reduced. Extra GPU pass and frame generation off. Undo with /slopium factory restore.",
   "slopium.factory.applied": "Factory profile enabled. Frame generation is off. Distant machinery updates less often, particles and sounds are limited. Use /slopium factory restore to revert.",
   "slopium.factory.restored": "Restored settings from before the first factory profile activation.",
   "slopium.factory.busy": "Stop the performance analysis first.",
@@ -76,6 +76,8 @@
   "slopium.be_range.tooltip": "Hide distant special block models. Static geometry, Flywheel and Sable remain.",
   "slopium.be_render_distance": "Special model radius, blocks",
   "slopium.be_render_distance.tooltip": "Distance to model bounds in blocks. May hide machine contents and indicators.",
+  "slopium.budget_xaero_writer": "Xaero map scanning budget",
+  "slopium.budget_xaero_writer.tooltip": "Reduces background map scanning. Map updates can lag. Opening a screen restores normal speed.",
   "slopium.pause_xaero_benchmark": "Xaero: pause GPU benchmark",
   "slopium.pause_xaero_benchmark.tooltip": "Skip Xaero GPU timing waits. Map uploads continue; refresh may slow.",
   "slopium.item_impostors": "Replace distant items with flat sprites",

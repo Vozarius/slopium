@@ -1,6 +1,12 @@
 package dev.slopium.mixin;
 
-import com.llamalad7.mixinextras.sugar.Local;
+import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
+import com.mojang.blaze3d.vertex.PoseStack;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderBuffers;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import dev.slopium.client.SlopiumConfig;
 import dev.slopium.client.SlopiumStats;
 import dev.slopium.visibility.RenderBudget;
@@ -24,31 +30,31 @@ public abstract class SodiumBlockEntityBudgetMixin {
         }
     }
 
+    // Keep the shared entry point, including calls redirected by compatibility mods.
+    // Use Sodium's arguments directly instead of capturing locals or looking up the dispatcher again.
     @Inject(method = "renderBlockEntity", at = @At("HEAD"), cancellable = true)
-    private static void slopium$distance(CallbackInfo ci, @Local(argsOnly = true) BlockEntity be,
-            @Local(argsOnly = true, ordinal = 0) double x,
-            @Local(argsOnly = true, ordinal = 1) double y,
-            @Local(argsOnly = true, ordinal = 2) double z) {
+    private static void slopium$distance(PoseStack pose, RenderBuffers buffers, Long2ObjectMap<?> breaking,
+            float partial, MultiBufferSource.BufferSource source, double x, double y, double z,
+            BlockEntityRenderDispatcher dispatcher, BlockEntity be, LocalPlayer player, LocalBooleanRef glowing, CallbackInfo ci) {
         var c = SlopiumConfig.get();
+        if (!c.enabled) return;
         // Sodium's ordinary BE pass never consumes the GPU terrain/instance mask.
-        if (c.enabled && c.cameraCulling && dev.slopium.client.Slopium.createAvailable()
+        if (c.cameraCulling && dev.slopium.client.Slopium.createAvailable()
                 && dev.slopium.visibility.BeltDraw.empty(be)) {
-            ci.cancel();
-            return;
+            ci.cancel(); return;
         }
         // Reject out-of-range bounds before allocating visibility work for this pass.
-        if (c.enabled && c.limitBlockEntityRendering && be.getLevel() != null
+        if (c.limitBlockEntityRendering && be.getLevel() != null
                 && !SableGuard.protects(be.getLevel(), be.getBlockPos())) {
-            var renderer = net.minecraft.client.Minecraft.getInstance().getBlockEntityRenderDispatcher().getRenderer(be);
+            var renderer = dispatcher.getRenderer(be);
             if (renderer != null && RenderBudget.outside(renderer.getRenderBoundingBox(be), x, y, z,
                     RenderBudget.radius(c.blockEntityRenderDistance))) {
                 if (c.diagnostics) SlopiumStats.blockEntityDrawsSkipped++;
-                ci.cancel();
-                return;
+                ci.cancel(); return;
             }
         }
         // A stale centre ray alone cannot hide a moving arm or a long conveyor.
-        if (c.enabled && (c.hideAllCreateModels && dev.slopium.visibility.ProcessedBlocks.allows(be)
+        if ((c.hideAllCreateModels && dev.slopium.visibility.ProcessedBlocks.allows(be)
                 || (c.occludeCreateRendering
                     ? Boolean.TRUE.equals(CreateWallControl.modelDecision(be, c.createRenderAnyBlock, c.cameraCulling))
                     : c.cameraCulling && CreateWallControl.outsideCamera(be)))) {

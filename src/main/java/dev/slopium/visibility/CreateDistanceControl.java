@@ -9,30 +9,53 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 /** Broad experimental client cadence, not a claim that arbitrary behaviours are cosmetic. */
 public final class CreateDistanceControl {
     private CreateDistanceControl() {}
+    /** One immutable snapshot per client BE pass. Never shared with the integrated server. */
+    private record Batch(net.minecraft.client.multiplayer.ClientLevel world, long tick,
+                         net.minecraft.world.phys.Vec3 eye, net.minecraft.world.phys.Vec3 player,
+                         net.minecraft.core.BlockPos target, double radiusSq, boolean city,
+                         int interval, int grace, boolean diagnostics) {}
+
+    private static Batch current;
+
+    public static void begin(net.minecraft.client.multiplayer.ClientLevel world) {
+        current = null;
+        var c = SlopiumConfig.get();
+        if (!c.enabled || !c.distanceCreateTicks || c.occludeCreateTicks || c.freezeCreateClientTicks) return;
+        current = snapshot(world,c);
+    }
+
+    private static Batch snapshot(net.minecraft.client.multiplayer.ClientLevel world, SlopiumConfig c) {
+        var client = Minecraft.getInstance();
+        if (world != client.level || client.player == null || client.isPaused() || client.screen != null) return null;
+        double radius = RenderBudget.radius(c.createTickDistance) + 4.0;
+        var target = client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit ? hit.getBlockPos() : null;
+        return new Batch(world,world.getGameTime(),client.gameRenderer.getMainCamera().getPosition(),
+            client.player.position(),target,radius*radius,c.cityCadence,c.createTickInterval,
+            TickGate.grace(c.cityCadence,c.createTickInterval,c.hiddenGraceTicks),c.diagnostics);
+    }
+
+    public static void end() { current = null; }
+
     public static boolean skip(BlockEntity be, SlopiumConfig c) {
         return ProcessedBlocks.allows(be) && skipSelected(be, c);
     }
     public static boolean skipSelected(BlockEntity be, SlopiumConfig c) {
-        var level = be.getLevel();
-        if (level == null || !level.isClientSide) return false;
-        var client = Minecraft.getInstance();
+        if (!(be.getLevel() instanceof net.minecraft.client.multiplayer.ClientLevel level)) return false;
+        Batch batch = current;
+        if (batch == null || batch.world != level) batch = snapshot(level,c);
         var tracked = (TrackedBlockEntity) be;
-        var gate = tracked.slopium$tickGate();
         var pos = be.getBlockPos();
-        double radius = RenderBudget.radius(c.createTickDistance) + 4.0;
-        double distanceSq = pos.distToCenterSqr(client.gameRenderer.getMainCamera().getPosition());
-        if (level != client.level || client.player == null || client.isPaused() || client.screen != null
-                || ((SmartBlockEntity) be).isVirtual() || !((CreateState) be).slopium$initialized()
-                || distanceSq <= radius * radius
-                || pos.distToCenterSqr(client.player.position()) <= 64.0
-                || (client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getBlockPos().equals(pos))
+        double distanceSq;
+        if (batch == null || ((SmartBlockEntity) be).isVirtual() || !((CreateState) be).slopium$initialized()
+                || (distanceSq = pos.distToCenterSqr(batch.eye)) <= batch.radiusSq
+                || pos.distToCenterSqr(batch.player) <= 64.0 || pos.equals(batch.target)
                 || SableGuard.protects(level, pos)) {
-            gate.resetHidden();
+            tracked.slopium$resetHiddenState();
             return false;
         }
-        int interval = c.cityCadence ? TickGate.cityInterval(distanceSq, c.createTickInterval) : c.createTickInterval;
-        boolean skip = gate.skip(level.getGameTime(), true, c.hiddenGraceTicks, interval, pos.hashCode());
-        if (skip && c.diagnostics) SlopiumStats.distanceCreateTicksSkipped++;
+        int interval = batch.city ? TickGate.cityInterval(distanceSq,batch.interval) : batch.interval;
+        boolean skip = tracked.slopium$tickGate().skip(batch.tick,true,batch.grace,interval,pos.hashCode());
+        if (skip && batch.diagnostics) SlopiumStats.distanceCreateTicksSkipped++;
         return skip;
     }
 }

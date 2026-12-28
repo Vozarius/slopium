@@ -13,8 +13,14 @@ public final class TickGate {
     }
 
     public static int cityInterval(double distanceSq, int maximum) {
+        // Keep the cadence of pre-25 profiles until the player opts into the longer interval.
+        if (maximum > 10) return distanceSq < 24 * 24 ? 5 : distanceSq < 48 * 48 ? 10 : maximum;
         return distanceSq < 24 * 24 ? Math.min(3, maximum)
             : distanceSq < 48 * 48 ? Math.min(6, maximum) : maximum;
+    }
+
+    public static int grace(boolean city, int maximum, int configured) {
+        return city && maximum > 10 ? Math.min(2, configured) : configured;
     }
 
     public boolean skip(long tick, boolean eligibleAndHidden, int grace, int interval, int phase) {

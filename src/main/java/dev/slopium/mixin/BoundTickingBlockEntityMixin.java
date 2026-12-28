@@ -31,6 +31,7 @@ public abstract class BoundTickingBlockEntityMixin {
         target = "Lnet/minecraft/world/level/block/entity/BlockEntity;hasLevel()Z"))
     private boolean slopium$allowClientTick(boolean hasLevel) {
         if (!hasLevel || (!slopium$eligible && !slopium$create)) return hasLevel;
+        if (blockEntity.getLevel() == null || !blockEntity.getLevel().isClientSide) return true;
         SlopiumConfig config = SlopiumConfig.get();
         if (!config.enabled || !(config.freezeCreateClientTicks || config.occludeCreateTicks
                 || config.distanceCreateTicks || config.throttleHiddenCreate)) return true;

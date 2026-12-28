@@ -19,7 +19,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ParticleBudgetMixin {
     @Unique private final EmissionBudget slopium$emissions = new EmissionBudget();
     @Inject(method = "tick", at = @At("HEAD"))
-    private void slopium$nextBudget(CallbackInfo ci) { slopium$emissions.nextTick(); }
+    private void slopium$nextBudget(CallbackInfo ci) {
+        dev.slopium.client.Telemetry.tickPhase(3);
+        slopium$emissions.nextTick();
+    }
+    @Inject(method = "tick", at = @At("RETURN"))
+    private void slopium$endParticles(CallbackInfo ci) { dev.slopium.client.Telemetry.tickPhase(4); }
     @Inject(method = "clearParticles", at = @At("HEAD"))
     private void slopium$resetBudget(CallbackInfo ci) { slopium$emissions.reset(); }
     // Let NeoForge's addDestroyEffects run. Once the standard admission budget is

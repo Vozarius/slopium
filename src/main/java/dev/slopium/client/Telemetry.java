@@ -24,7 +24,34 @@ import static org.lwjgl.opengl.GL33C.*;
 /** Game data is sampled on the client thread. Only immutable rows cross to the writer. */
 public final class Telemetry {
     private static volatile Telemetry active;
-    private long mapStart, mapNs;
+    private long mapStart, mapNs, writerStart, writerNs, entityStart, blockStart, particleStart;
+    private long entityNs, blockNs, particleNs;
+    private int budgetCalls;
+    public static void writerBudgeted() {
+        var s=active;
+        if(s!=null && s.client==Thread.currentThread()) s.budgetCalls++;
+    }
+    public static void writer(boolean start) {
+        var s=active;
+        if(s==null || s.client!=Thread.currentThread()) return;
+        if(start) s.writerStart=System.nanoTime();
+        else if(s.writerStart!=0){s.writerNs+=System.nanoTime()-s.writerStart;s.writerStart=0;}
+    }
+    public static void tickPhase(int phase) {
+        var s=active;
+        if(s==null || s.tick==0 || s.client!=Thread.currentThread()) return;
+        long now=System.nanoTime();
+        switch(phase) {
+            case 0 -> s.entityStart=now;
+            case 1 -> {
+                if(s.entityStart!=0) s.entityNs+=now-s.entityStart;
+                s.entityStart=0; s.blockStart=now;
+            }
+            case 2 -> { if(s.blockStart!=0) s.blockNs+=now-s.blockStart; s.blockStart=0; }
+            case 3 -> s.particleStart=now;
+            case 4 -> { if(s.particleStart!=0) s.particleNs+=now-s.particleStart; s.particleStart=0; }
+        }
+    }
     public static void mapWork(boolean begin) {
         var s=active;
         if(s==null || Thread.currentThread()!=s.client) return;
@@ -148,6 +175,7 @@ public final class Telemetry {
         info.put("settings",JSON.toJsonTree(SlopiumConfig.get()));
         info.put("schema",List.of(
             "frame: endUs id intervalUs renderUs tickUs ticks menu paused focused yaw pitch sourceFps outputFps generatedTotal stage=deltaUs...",
+            "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs",
             "work: frameId xaeroProcessUs cumulativeFlywheelCullUs cumulativeCellTests cumulativeObjectTestsAvoided cumulativeObjectTests (counters require diagnostics)",
             "paths: frameId rendered skipped cpuWallUs (included in renderUs)",
             "gpu: frameId timestampSpanUs (includes idle, delayed, missing if unavailable)",
@@ -211,7 +239,11 @@ public final class Telemetry {
             +"\t"+Math.round(fps.source())+"\t"+Math.round(fps.output())+"\t"+fps.generated()+stages);
         row("work\t"+frame+"\t"+mapNs/1000+"\t"+SlopiumStats.flywheelCullNanos/1000+"\t"
             +SlopiumStats.cellTests+"\t"+SlopiumStats.cellSkips+"\t"+SlopiumStats.cameraChecks);
-        mapNs=0;
+        row("cost\t"+frame+"\t"+entityNs/1000+"\t"+blockNs/1000+"\t"+particleNs/1000+"\t"
+            +writerNs/1000+"\t"+budgetCalls+"\t"+SlopiumStats.distanceCreateTicksSkipped+"\t"
+            +dev.slopium.visibility.GpuSections.passes+"\t"+dev.slopium.visibility.GpuSections.submitNanos/1000);
+        mapNs=entityNs=blockNs=particleNs=writerNs=0;
+        budgetCalls=0;
         if (paths + rejectedPaths > 0) row("paths\t"+frame+"\t"+paths+"\t"+rejectedPaths+"\t"+pathNanos/1000);
         paths = rejectedPaths = 0;
         pathStart = pathNanos = 0;

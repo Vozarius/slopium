@@ -4,6 +4,23 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TickGateTest {
+    @Test void newCityBandsRespectWakeAndKeepOldProfilesUnchanged() {
+        assertEquals(5, TickGate.cityInterval(575,20));
+        assertEquals(10, TickGate.cityInterval(576,20));
+        assertEquals(10, TickGate.cityInterval(2303,20));
+        assertEquals(20, TickGate.cityInterval(2304,20));
+        assertEquals(11, TickGate.cityInterval(2304,11));
+        assertEquals(20, TickGate.grace(true,10,20));
+        assertEquals(20, TickGate.grace(false,20,20));
+        int grace = TickGate.grace(true,20,20);
+        assertEquals(2,grace);
+        var gate = new TickGate();
+        gate.wake(10,grace);
+        for(int i=10;i<14;i++) assertFalse(gate.skip(i,true,grace,20,0));
+        assertTrue(gate.skip(14,true,grace,20,0));
+        assertFalse(gate.skip(20,true,grace,20,0));
+    }
+
     @Test void cityBandsRespectConfiguredMaximumAndSpreadWork() {
         assertEquals(3, TickGate.cityInterval(575, 10));
         assertEquals(6, TickGate.cityInterval(576, 10));

@@ -13,24 +13,29 @@ class BenchmarkTest {
         c.occludeCreateTicks = c.throttleHiddenCreate = c.freezeCreateClientTicks = true;
         c.occludeFlywheel = c.flywheelAnyBlock = true;
         c.frameGenerationMode = dev.slopium.framegen.FrameGenerationMode.FSR;
+        c.visibleSections = c.gpuGlassCulling = true;
         c.blockEntityRenderDistance = 63;
         c.createVisualDistance = 12;
         c.createVisualInterval = 10;
         c.applyCityProfile();
         assertTrue(c.factoryConnectionRange && c.factoryItemRange && c.factoryBulbRange);
         assertFalse(c.spatialCulling);
-        assertEquals(2, c.factoryConnectionDistance);
-        assertEquals(10, c.factoryItemDistance);
-        assertEquals(12, c.factoryBulbDistance);
+        assertEquals(0, c.factoryConnectionDistance);
+        assertEquals(4, c.factoryItemDistance);
+        assertEquals(4, c.createTickDistance);
+        assertEquals(20, c.createTickInterval);
+        assertTrue(c.budgetXaeroWriter);
+        assertFalse(c.visibleSections || c.gpuGlassCulling);
+        assertEquals(8, c.factoryBulbDistance);
         assertTrue(c.limitBlockEntityRendering && c.throttleCreateVisuals);
-        assertEquals(32, c.blockEntityRenderDistance);
+        assertEquals(18, c.blockEntityRenderDistance);
         assertEquals(12, c.createVisualDistance);
         assertEquals(10, c.createVisualInterval);
         assertTrue(c.cityCadence && c.distanceCreateTicks && c.occludeFlywheel && c.flywheelAnyBlock);
         assertFalse(c.occludeCreateTicks || c.throttleHiddenCreate || c.freezeCreateClientTicks);
         assertEquals(dev.slopium.framegen.FrameGenerationMode.OFF, c.frameGenerationMode);
         c.applyFactoryProfile();
-        assertFalse(c.cityCadence || c.spatialCulling);
+        assertFalse(c.cityCadence || c.spatialCulling || c.budgetXaeroWriter);
     }
 
     @Test void factoryProfilePreservesMachineryAndUsesRealFrames() {
