@@ -9,13 +9,32 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 /** Broad experimental client cadence, not a claim that arbitrary behaviours are cosmetic. */
 public final class CreateDistanceControl {
     private CreateDistanceControl() {}
-    /** One immutable snapshot per client BE pass. Never shared with the integrated server. */
+    /** One snapshot per client BE pass. Never shared with the integrated server. */
     private record Batch(net.minecraft.client.multiplayer.ClientLevel world, long tick,
                          net.minecraft.world.phys.Vec3 eye, net.minecraft.world.phys.Vec3 player,
                          net.minecraft.core.BlockPos target, double radiusSq, boolean city,
-                         int interval, int grace, boolean diagnostics) {}
+                         int interval, int grace, boolean diagnostics, Column column) {}
 
     private static Batch current;
+
+    // Sable 2.0.5 inBounds(BlockPos) tests only the chunk X/Z. Reuse a
+    // negative result within one BE pass, never for a different version.
+    private static final class Column {
+        static final boolean supported = net.neoforged.fml.ModList.get().getModContainerById("sable")
+            .map(mod -> "2.0.5".equals(mod.getModInfo().getVersion().toString())).orElse(false);
+        private int x = Integer.MIN_VALUE, z;
+
+        boolean protects(net.minecraft.client.multiplayer.ClientLevel world, net.minecraft.core.BlockPos pos) {
+            if (!dev.slopium.client.Slopium.sableAvailable()) return false;
+            if (!supported) return SableGuard.protects(world,pos);
+            int cx = pos.getX() >> 4, cz = pos.getZ() >> 4;
+            if (cx == x && cz == z && !SableGuard.failed()) return false;
+            if (SableGuard.protects(world,pos)) return true;
+            x = cx;
+            z = cz;
+            return false;
+        }
+    }
 
     public static void begin(net.minecraft.client.multiplayer.ClientLevel world) {
         current = null;
@@ -31,7 +50,7 @@ public final class CreateDistanceControl {
         var target = client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit ? hit.getBlockPos() : null;
         return new Batch(world,world.getGameTime(),client.gameRenderer.getMainCamera().getPosition(),
             client.player.position(),target,radius*radius,c.cityCadence,c.createTickInterval,
-            TickGate.grace(c.cityCadence,c.createTickInterval,c.hiddenGraceTicks),c.diagnostics);
+            TickGate.grace(c.cityCadence,c.createTickInterval,c.hiddenGraceTicks),c.diagnostics,new Column());
     }
 
     public static void end() { current = null; }
@@ -49,7 +68,7 @@ public final class CreateDistanceControl {
         if (batch == null || ((SmartBlockEntity) be).isVirtual() || !((CreateState) be).slopium$initialized()
                 || (distanceSq = pos.distToCenterSqr(batch.eye)) <= batch.radiusSq
                 || pos.distToCenterSqr(batch.player) <= 64.0 || pos.equals(batch.target)
-                || SableGuard.protects(level, pos)) {
+                || batch.column.protects(level, pos)) {
             tracked.slopium$resetHiddenState();
             return false;
         }

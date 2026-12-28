@@ -14,6 +14,7 @@ public final class SableGuard {
     private static volatile boolean initialized, failed;
     private static MethodHandle container, inBounds;
     private SableGuard() {}
+    static boolean failed() { return failed; }
 
     public static boolean protects(Level level, BlockPos pos) {
         if (!Slopium.sableAvailable()) return false;

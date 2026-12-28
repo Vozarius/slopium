@@ -30,7 +30,15 @@ public final class TickGate {
         }
         if (hiddenSince == Long.MIN_VALUE || tick < hiddenSince) hiddenSince = tick;
         if (tick - hiddenSince < grace || interval <= 1) return false;
-        return Math.floorMod(tick + phase, interval) != 0;
+        // Only divisibility matters, even with negative BlockPos hashes.
+        // Constant divisors let the JIT avoid long division in the city profile.
+        long slot = tick + phase;
+        return switch (interval) {
+            case 5 -> slot % 5 != 0;
+            case 10 -> slot % 10 != 0;
+            case 20 -> slot % 20 != 0;
+            default -> slot % interval != 0;
+        };
     }
 }
 

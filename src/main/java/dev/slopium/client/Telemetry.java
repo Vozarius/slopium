@@ -59,7 +59,12 @@ public final class Telemetry {
         else if(s.mapStart!=0) { s.mapNs+=System.nanoTime()-s.mapStart; s.mapStart=0; }
     }
     private long pathStart, pathNanos;
-    private int paths, rejectedPaths;
+    private int paths, rejectedPaths, icons, segments, runs;
+    public static void panelIcon() { var s=active; if(s!=null) s.icons++; }
+    public static void panelRuns(int count,int drawn) {
+        var s=active;
+        if(s!=null) { s.segments+=count; s.runs+=drawn; }
+    }
     public static void panelPath(boolean skipped) {
         var s = active;
         if (s == null) return;
@@ -177,6 +182,7 @@ public final class Telemetry {
             "frame: endUs id intervalUs renderUs tickUs ticks menu paused focused yaw pitch sourceFps outputFps generatedTotal stage=deltaUs...",
             "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs",
             "work: frameId xaeroProcessUs cumulativeFlywheelCullUs cumulativeCellTests cumulativeObjectTestsAvoided cumulativeObjectTests (counters require diagnostics)",
+            "panels: frameId flatIcons originalSegments mergedRuns",
             "paths: frameId rendered skipped cpuWallUs (included in renderUs)",
             "gpu: frameId timestampSpanUs (includes idle, delayed, missing if unavailable)",
             "scene: us width height view sim limit vsync entities particles chunksIn chunksOut terrain flywheel visuals revision",
@@ -245,6 +251,8 @@ public final class Telemetry {
         mapNs=entityNs=blockNs=particleNs=writerNs=0;
         budgetCalls=0;
         if (paths + rejectedPaths > 0) row("paths\t"+frame+"\t"+paths+"\t"+rejectedPaths+"\t"+pathNanos/1000);
+        if(icons+segments>0) row("panels\t"+frame+"\t"+icons+"\t"+segments+"\t"+runs);
+        icons=segments=runs=0;
         paths = rejectedPaths = 0;
         pathStart = pathNanos = 0;
         previous=now;pre=0;tickCost=0;ticks=0;

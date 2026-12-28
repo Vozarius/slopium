@@ -42,6 +42,11 @@ public abstract class FactoryPanelBudgetMixin {
             skip = !targeted && from.distToCenterSqr(client.gameRenderer.getMainCamera().getPosition()) > radius * radius;
         }
         dev.slopium.client.Telemetry.panelPath(skip);
+        if (!skip && c.enabled && c.panelLod && c.factoryConnectionRange
+                && dev.slopium.visibility.PanelLod.line(panel,connection,pose,buffers,light)) {
+            dev.slopium.client.Telemetry.panelPathEnd();
+            ci.cancel(); return;
+        }
         if (skip) {
             if (c.diagnostics) SlopiumStats.factoryPathsSkipped++;
             ci.cancel();

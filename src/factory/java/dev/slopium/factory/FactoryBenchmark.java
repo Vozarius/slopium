@@ -44,9 +44,10 @@ public final class FactoryBenchmark {
     private final List<BlockPos> machines = new ArrayList<>();
     private boolean started, building, measuring;
     private volatile boolean placed;
-    private static boolean metroTest() { return MODE.equals("metro") || MODE.equals("district"); }
+    private static boolean nearView() { return MODE.equals("near") || MODE.equals("wall") || MODE.equals("detail"); }
+    private static boolean metroTest() { return MODE.equals("metro") || MODE.equals("district") || MODE.equals("wall") || MODE.equals("detail"); }
     private static boolean cityTest() { return MODE.equals("city") || metroTest(); }
-    private static boolean panelTest() { return MODE.equals("panels") || MODE.equals("near"); }
+    private static boolean panelTest() { return MODE.equals("panels") || nearView(); }
     private boolean panelView;
     private static final boolean REVERSE = metroTest() && Boolean.getBoolean("slopium.factoryReverse");
     private void profile(boolean city) throws Exception {
@@ -157,7 +158,7 @@ public final class FactoryBenchmark {
                 try {
                     var player = server.getPlayerList().getPlayers().getFirst();
                     player.setGameMode(GameType.SPECTATOR);
-                    if (MODE.equals("near")) player.teleportTo(56,97,123.5);
+                    if (nearView()) player.teleportTo(56,97,123.5);
                     else player.teleportTo(48.5, 79, 123.5);
                     player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                         net.minecraft.world.effect.MobEffects.NIGHT_VISION, 24000, 0, false, false));
@@ -168,8 +169,8 @@ public final class FactoryBenchmark {
         }
         mc.player.setYRot(phase == 1 && !cityTest() && !panelTest() ? 90 : -90);
         if (panelTest() && warmup != 0 && System.nanoTime()-warmup > 40_000_000_000L) panelView=true;
-        mc.player.setXRot(panelView && !MODE.equals("near") ? -56 : 10);
-        if (MODE.equals("near") || metroTest()) mc.player.setYRot(-90 + (float)(8*Math.sin(mc.player.tickCount*Math.PI/50)));
+        mc.player.setXRot(panelView && !nearView() ? -56 : 10);
+        if (nearView() || metroTest()) mc.player.setYRot(-90 + (float)(8*Math.sin(mc.player.tickCount*Math.PI/50)));
     }
 
     private static void configure() {
@@ -301,7 +302,7 @@ public final class FactoryBenchmark {
             if (!measuring) {
                 if (now - warmup < (phase == 0 ? 55L : metroTest() ? 12L : 6L) * 1_000_000_000L) return;
                 inspect(mc);
-                if (MODE.equals("telemetry") || ((MODE.equals("near") || metroTest()) && phase == 0)) {
+                if (MODE.equals("telemetry") || ((nearView() || metroTest()) && phase == 0)) {
                     var dispatcher=net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher();
                     String action=switch(phase){case 0 -> "start";case 1 -> "mark";default -> "stop";};
                     if(dispatcher.execute("slopium telemetry "+action,
@@ -383,7 +384,7 @@ public final class FactoryBenchmark {
             try (var shot = Screenshot.takeScreenshot(mc.getMainRenderTarget())) { shot.writeToFile(Path.of(output + ".png")); }
             measuring = false;
             warmup = 0;
-            if ((MODE.equals("near") || metroTest()) && phase == 2)
+            if ((nearView() || metroTest()) && phase == 2)
                 net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher().execute("slopium telemetry stop",
                     net.neoforged.neoforge.client.ClientCommandHandler.getSource());
             if (++phase == 3) {

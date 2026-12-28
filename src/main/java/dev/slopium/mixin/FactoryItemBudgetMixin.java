@@ -16,7 +16,8 @@ public abstract class FactoryItemBudgetMixin {
             int light, int overlay, CallbackInfo ci) {
         var c = SlopiumConfig.get();
         if (c.enabled && c.factoryItemRange && be instanceof FactoryPanelBlockEntity panel
-                && FactoryDetailControl.far(panel,c.factoryItemDistance)) {
+                && (FactoryDetailControl.far(panel,c.factoryItemDistance)
+                    || c.panelLod && dev.slopium.visibility.PanelLod.icons(panel,pose,buffers,light))) {
             if (c.diagnostics) SlopiumStats.factoryItemPassesSkipped++;
             ci.cancel();
         }

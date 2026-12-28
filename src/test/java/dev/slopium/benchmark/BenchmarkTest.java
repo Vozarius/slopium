@@ -20,8 +20,9 @@ class BenchmarkTest {
         c.applyCityProfile();
         assertTrue(c.factoryConnectionRange && c.factoryItemRange && c.factoryBulbRange);
         assertFalse(c.spatialCulling);
-        assertEquals(0, c.factoryConnectionDistance);
-        assertEquals(4, c.factoryItemDistance);
+        assertTrue(c.panelLod);
+        assertEquals(8, c.factoryConnectionDistance);
+        assertEquals(14, c.factoryItemDistance);
         assertEquals(4, c.createTickDistance);
         assertEquals(20, c.createTickInterval);
         assertTrue(c.budgetXaeroWriter);
@@ -35,7 +36,7 @@ class BenchmarkTest {
         assertFalse(c.occludeCreateTicks || c.throttleHiddenCreate || c.freezeCreateClientTicks);
         assertEquals(dev.slopium.framegen.FrameGenerationMode.OFF, c.frameGenerationMode);
         c.applyFactoryProfile();
-        assertFalse(c.cityCadence || c.spatialCulling || c.budgetXaeroWriter);
+        assertFalse(c.cityCadence || c.spatialCulling || c.budgetXaeroWriter || c.panelLod);
     }
 
     @Test void factoryProfilePreservesMachineryAndUsesRealFrames() {

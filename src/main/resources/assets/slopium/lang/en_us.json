@@ -130,6 +130,8 @@
   "slopium.hide_factory_connections.tooltip": "Hide all lines on selected panels. Server connections remain.",
   "slopium.factory_items": "Hide distant panel items",
   "slopium.factory_items.tooltip": "Hide selected panel items beyond the radius. Filters and server logistics remain.",
+  "slopium.panel_lod": "Simplified Create panels",
+  "slopium.panel_lod.tooltip": "Flat icons and colored paths at a distance. Aiming restores normal models.",
   "slopium.factory_item_distance": "Item visibility radius, blocks",
   "slopium.factory_item_distance.tooltip": "Item radius for selected panels, in blocks.",
   "slopium.occluders.opaque": "Opaque",

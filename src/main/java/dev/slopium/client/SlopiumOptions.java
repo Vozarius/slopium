@@ -92,6 +92,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
             .addPage(builder.createOptionPage().setName(text("page.factory"))
                 .addOptionGroup(builder.createOptionGroup().setName(text("group.factory_items"))
                     .addOption(bool(builder, "factory_items", v -> c.factoryItemRange = v, () -> c.factoryItemRange, false, Slopium.loaded("create")))
+                    .addOption(bool(builder, "panel_lod", v -> c.panelLod = v, () -> c.panelLod, false, true))
                     .addOption(integer(builder, "factory_item_distance", v -> c.factoryItemDistance = v, () -> c.factoryItemDistance, 24, 0, 512, 1)))
                 .addOptionGroup(builder.createOptionGroup().setName(text("group.factory_bulbs"))
                     .addOption(bool(builder, "factory_bulbs", v -> c.factoryBulbRange = v, () -> c.factoryBulbRange, false, Slopium.loaded("create")))

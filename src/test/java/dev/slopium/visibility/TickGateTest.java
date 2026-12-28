@@ -4,6 +4,15 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TickGateTest {
+    @Test void cadenceMatchesFloorModForSignedPositionHashes() {
+        var gate = new TickGate();
+        for (long tick : new long[]{0, 1, 299, Long.MAX_VALUE})
+            for (int period = 2; period <= 20; period++)
+                for (int phase : new int[]{Integer.MIN_VALUE, -301, -1, 0, 1, 301, Integer.MAX_VALUE})
+                    assertEquals(Math.floorMod(tick + phase, period) != 0,
+                        gate.skip(tick, true, 0, period, phase));
+    }
+
     @Test void newCityBandsRespectWakeAndKeepOldProfilesUnchanged() {
         assertEquals(5, TickGate.cityInterval(575,20));
         assertEquals(10, TickGate.cityInterval(576,20));
