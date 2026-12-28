@@ -32,6 +32,15 @@ public abstract class SodiumBlockEntityBudgetMixin {
 
     // Keep the shared entry point, including calls redirected by compatibility mods.
     // Use Sodium's arguments directly instead of capturing locals or looking up the dispatcher again.
+    @com.llamalad7.mixinextras.injector.ModifyExpressionValue(
+        method = "renderBlockEntities(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/RenderBuffers;Lit/unimi/dsi/fastutil/longs/Long2ObjectMap;FLnet/minecraft/client/renderer/MultiBufferSource$BufferSource;DDDLnet/minecraft/client/renderer/blockentity/BlockEntityRenderDispatcher;Lnet/minecraft/client/player/LocalPlayer;Lcom/llamalad7/mixinextras/sugar/ref/LocalBooleanRef;)V",
+        at = @At(value = "INVOKE", target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSection;getCulledBlockEntities()[Lnet/minecraft/world/level/block/entity/BlockEntity;"))
+    private BlockEntity[] slopium$section(BlockEntity[] list, PoseStack pose, RenderBuffers buffers,
+            Long2ObjectMap<?> breaking, float partial, MultiBufferSource.BufferSource source,
+            double x, double y, double z, BlockEntityRenderDispatcher dispatcher, LocalPlayer player, LocalBooleanRef glowing) {
+        return dev.slopium.visibility.SectionDrawBudget.filter(list,x,y,z,dispatcher);
+    }
+
     @Inject(method = "renderBlockEntity", at = @At("HEAD"), cancellable = true)
     private static void slopium$distance(PoseStack pose, RenderBuffers buffers, Long2ObjectMap<?> breaking,
             float partial, MultiBufferSource.BufferSource source, double x, double y, double z,

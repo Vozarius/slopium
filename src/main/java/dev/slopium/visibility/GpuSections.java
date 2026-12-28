@@ -42,6 +42,10 @@ public final class GpuSections {
     private static int policy(){var c=SlopiumConfig.get();return (c.sectionsAnyBlock?1:0)|(c.cameraCulling?2:0)|(SectionVisibility.minimum()<<2)|(Minecraft.getInstance().options.renderDistance().get()<<8);}
     public static void geometryChanged(){ready=false;}
 
+    // A linked GLSL uniform starts at zero. Until the first depth pass there
+    // is nothing to reset, including on Iris where this pass is unsupported.
+    // Keep this sticky across config changes/reloads: old programs may survive.
+    private static boolean depthPassUsed;
     private static GpuTimer timer;
     private static String state="off";
     public static long passes,submitNanos,commands,candidates,flywheelDispatches;
@@ -91,6 +95,7 @@ public final class GpuSections {
             glDrawBuffers(new int[]{GL_NONE,GL_COLOR_ATTACHMENT1});
             RenderSystem.disableScissor();RenderSystem.depthMask(true);RenderSystem.enableDepthTest();RenderSystem.depthFunc(GL_LEQUAL);
             glClearBufferuiv(GL_COLOR,1,new int[]{0,0,0,0});glClearBufferfv(GL_DEPTH,0,new float[]{1});
+            depthPassUsed=true;
             prepass=true;
             try{render.accept(DefaultTerrainRenderPasses.SOLID);render.accept(DefaultTerrainRenderPasses.CUTOUT);
                 if(SlopiumConfig.get().sectionsAnyBlock)render.accept(DefaultTerrainRenderPasses.TRANSLUCENT);
@@ -158,6 +163,7 @@ public final class GpuSections {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER,mask);glBufferData(GL_SHADER_STORAGE_BUFFER,(long)slots*4,GL_STREAM_DRAW);glClearBufferData(GL_SHADER_STORAGE_BUFFER,GL_R32UI,GL_RED_INTEGER,GL_UNSIGNED_INT,new int[]{0});
     }
     public static boolean draw(CommandList commandsList,GlTessellation tess,MultiDrawBatch batch,RenderRegion region,TerrainRenderPass pass){
+        if (!depthPassUsed) return false;
         int program=glGetInteger(GL_CURRENT_PROGRAM);
         int[] u=uniforms.computeIfAbsent(program,p->new int[]{glGetUniformLocation(p,"slopiumBase"),glGetUniformLocation(p,"slopiumDepth")});
         glUniform1ui(u[0],bases.getOrDefault(region,0));glUniform1i(u[1],prepass?(SlopiumConfig.get().sectionsAnyBlock?2:1):0);
@@ -195,6 +201,7 @@ public final class GpuSections {
     public static boolean matches(org.joml.Matrix4fc view,org.joml.Matrix4fc projection,net.minecraft.world.phys.Vec3 eye){return current()&&capturedView.equals(view)&&capturedProjection.equals(projection)&&eyeX==eye.x&&eyeY==eye.y&&eyeZ==eye.z;}
     public static boolean flywheelWorld(boolean next){boolean old=flywheelWorld;flywheelWorld=next;return old;}
     public static long[] bindFlywheel(){
+        if (!depthPassUsed) return null;
         int program=glGetInteger(GL_CURRENT_PROGRAM);boolean active=current()&&flywheelWorld&&ProcessedBlocks.all();
         glUniform1i(glGetUniformLocation(program,"slopiumMaskEnabled"),active?1:0);
         if(!active)return null;

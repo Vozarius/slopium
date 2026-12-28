@@ -44,8 +44,11 @@ public final class FactoryBenchmark {
     private final List<BlockPos> machines = new ArrayList<>();
     private boolean started, building, measuring;
     private volatile boolean placed;
-    private static boolean nearView() { return MODE.equals("near") || MODE.equals("wall") || MODE.equals("detail") || MODE.equals("urban"); }
-    private static boolean metroTest() { return MODE.equals("metro") || MODE.equals("district") || MODE.equals("wall") || MODE.equals("detail") || MODE.equals("urban"); }
+    private static boolean menuTest() { return MODE.equals("menu"); }
+    private static boolean urban() { return MODE.equals("urban") || menuTest(); }
+    private net.minecraft.client.gui.screens.Screen benchmarkScreen;
+    private static boolean nearView() { return MODE.equals("near") || MODE.equals("wall") || MODE.equals("detail") || urban(); }
+    private static boolean metroTest() { return MODE.equals("metro") || MODE.equals("district") || MODE.equals("wall") || MODE.equals("detail") || urban(); }
     private static boolean cityTest() { return MODE.equals("city") || metroTest(); }
     private static boolean panelTest() { return MODE.equals("panels") || nearView(); }
     private boolean panelView;
@@ -53,7 +56,7 @@ public final class FactoryBenchmark {
     private void profile(boolean city) throws Exception {
         // Changing worker count rebuilds the renderer and repopulates Flywheel.
         // Keep workers fixed inside the timed urban A/B/A and isolate the tick path.
-        if (MODE.equals("urban") && (phase == 1 || phase == 2)) {
+        if (urban() && (phase == 1 || phase == 2)) {
             var type = Class.forName("dev.slopium.client.SlopiumConfig");
             type.getField("batchCreateTicks").setBoolean(type.getMethod("get").invoke(null), city);
             Class.forName("dev.slopium.client.Slopium")
@@ -159,7 +162,7 @@ public final class FactoryBenchmark {
                     new GameRules(), WorldDataConfiguration.DEFAULT), new WorldOptions(42, false, false),
                 r -> r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions(), mc.screen);
         }
-        if (!started || mc.level == null || mc.player == null || mc.screen != null) return;
+        if (!started || mc.level == null || mc.player == null || mc.screen != benchmarkScreen) return;
         if (!building) {
             building = true;
             var server = Objects.requireNonNull(mc.getSingleplayerServer());
@@ -167,7 +170,7 @@ public final class FactoryBenchmark {
                 try {
                     var player = server.getPlayerList().getPlayers().getFirst();
                     player.setGameMode(GameType.SPECTATOR);
-                    if (nearView()) player.teleportTo(56,97,123.5);
+                    if (nearView()) player.teleportTo(menuTest() ? 59.8 : 56,97,123.5);
                     else player.teleportTo(48.5, 79, 123.5);
                     player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                         net.minecraft.world.effect.MobEffects.NIGHT_VISION, 24000, 0, false, false));
@@ -253,14 +256,15 @@ public final class FactoryBenchmark {
                 level.setBlock(pos, state, 2);
                 var tag = data.copy();
                 tag.putBoolean("Restocker",false);
-                if (MODE.equals("urban") && z % 3 == 0) {
+                if (urban() && z % 3 == 0) {
                     var item = y % 2 == 0 ? net.minecraft.world.item.Items.CHEST : net.minecraft.world.item.Items.OAK_STAIRS;
                     tag.getCompound("top_left").put("Filter", new net.minecraft.world.item.ItemStack(item).save(level.registryAccess()));
                 }
                 var links = new ListTag();
                 for (int i=1;i<=6;i++) {
                     var from = new CompoundTag();
-                    from.putIntArray("pos",new int[]{61,y,114+(z-114+i*2)%18});
+                    int sourceY = menuTest() && i == 6 ? 96 + (y-96+3)%6 : y;
+                    from.putIntArray("pos",new int[]{61,sourceY,114+(z-114+i*2)%18});
                     from.putString("slot","top_left");
                     var link = new CompoundTag();
                     link.put("position",from);
@@ -277,7 +281,7 @@ public final class FactoryBenchmark {
         // The isolated 25th conveyor has no connections and no source in the original file.
         level.setBlock(ORIGIN.offset(9,11,40), BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:creative_motor"))
             .defaultBlockState().setValue(BlockStateProperties.FACING, net.minecraft.core.Direction.DOWN), 3);
-        if ((MODE.equals("district") || MODE.equals("urban"))) {
+        if ((MODE.equals("district") || urban())) {
             // Four powered banks under factory04, 192 independent rows. The fixture
             // lets Create propagate rotation. No synthetic speeds or simulated ticks.
             var shaft = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:shaft"))
@@ -285,7 +289,7 @@ public final class FactoryBenchmark {
             var motor = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:creative_motor"))
                 .defaultBlockState().setValue(BlockStateProperties.FACING, net.minecraft.core.Direction.EAST);
             // The higher panel camera sees fewer sections below y=64.
-            int[] heights = MODE.equals("urban") ? new int[]{64,65,66,67,68,96,97,98,99,100,101} : new int[]{56,60,64,66};
+            int[] heights = urban() ? new int[]{64,65,66,67,68,96,97,98,99,100,101} : new int[]{56,60,64,66};
             // Six shorter banks north of factory04 (its first Z is 102).
             for (int y : heights) for (int z = y >= 96 ? 84 : 100; z < (y >= 96 ? 100 : 148); z++) {
                 for (int x=24;x<88;x++) {
@@ -300,7 +304,7 @@ public final class FactoryBenchmark {
     }
 
     private static void verifyResolution(Minecraft mc) {
-        if (!MODE.equals("urban")) return;
+        if (!urban()) return;
         var target = mc.getMainRenderTarget();
         if (target.width != 2560 || target.height != 1385)
             throw new AssertionError("Invalid urban benchmark resolution " + target.width + "x" + target.height);
@@ -315,7 +319,7 @@ public final class FactoryBenchmark {
         if (failure != null) throw new AssertionError("Factory placement failed", failure);
         if (System.currentTimeMillis() - id > 450000) throw new AssertionError("Factory timeout");
         Minecraft mc = Minecraft.getInstance();
-        if (!placed || mc.player == null || mc.level == null || mc.screen != null || mc.getOverlay() != null) return;
+        if (!placed || mc.player == null || mc.level == null || mc.screen != benchmarkScreen || mc.getOverlay() != null) return;
         try {
             long now = System.nanoTime();
             if (warmup == 0) {
@@ -323,6 +327,11 @@ public final class FactoryBenchmark {
                 warmup = now;
             }
             if (!measuring) {
+                if (menuTest() && phase == 2 && benchmarkScreen instanceof net.minecraft.client.gui.screens.PauseScreen
+                        && now - warmup >= 4_000_000_000L) {
+                    benchmarkScreen = new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player);
+                    mc.setScreen(benchmarkScreen);
+                }
                 if (now - warmup < (phase == 0 ? 55L : metroTest() ? 12L : 6L) * 1_000_000_000L) return;
                 verifyResolution(mc);
                 inspect(mc);
@@ -413,11 +422,16 @@ public final class FactoryBenchmark {
                 net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher().execute("slopium telemetry stop",
                     net.neoforged.neoforge.client.ClientCommandHandler.getSource());
             if (++phase == 3) {
+                if (menuTest()) mc.setScreen(null);
                 if (REVERSE) profile(false);
                 mc.stop();
             }
             else if (cityTest() || panelTest()) {
-                profile((phase == 1) != REVERSE);
+                if (menuTest()) {
+                    benchmarkScreen = phase == 1 ? new net.minecraft.client.gui.screens.ChatScreen("")
+                        : new net.minecraft.client.gui.screens.PauseScreen(true);
+                    mc.setScreen(benchmarkScreen);
+                } else profile((phase == 1) != REVERSE);
             }
         } catch (Exception ex) { throw new AssertionError("Factory trial failed", ex); }
     }
@@ -439,7 +453,7 @@ public final class FactoryBenchmark {
             LOG.info("FACTORY panel active links={}",links);
             if (links != 648 || !panelView) throw new AssertionError("Incomplete panel wall");
         }
-        if ((MODE.equals("district") || MODE.equals("urban")) && (running.getOrDefault("create:shaft",0) < (MODE.equals("urban") ? 21504 : 12288) + 153
+        if ((MODE.equals("district") || urban()) && (running.getOrDefault("create:shaft",0) < (urban() ? 21504 : 12288) + 153
                 || storage.getAllVisuals().size() < 11500))
             throw new AssertionError("Incomplete district load");
         if (running.getOrDefault("create:mechanical_drill",0) != 196 || running.getOrDefault("create:belt",0) != 1415

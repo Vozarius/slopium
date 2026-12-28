@@ -20,13 +20,25 @@ public final class CreateDistanceControl {
     // Sable 2.0.5 inBounds(BlockPos) tests only the chunk X/Z. Reuse a
     // negative result within one BE pass, never for a different version.
     private static final class Column {
-        static final boolean supported = net.neoforged.fml.ModList.get().getModContainerById("sable")
-            .map(mod -> "2.0.5".equals(mod.getModInfo().getVersion().toString())).orElse(false);
         private int x = Integer.MIN_VALUE, z;
+        private long section = Long.MIN_VALUE;
+        private boolean distant;
+
+        // A whole section can share the outermost cadence only if every
+        // possible block centre clears BOTH the player and camera guards.
+        boolean distant(Batch batch, net.minecraft.core.BlockPos pos) {
+            long key = net.minecraft.core.SectionPos.asLong(pos);
+            if (section != key) {
+                section = key;
+                distant = SectionDistance.outside(pos, batch.eye, Math.max(48 * 48, batch.radiusSq))
+                    && SectionDistance.outside(pos, batch.player, 64);
+            }
+            return distant;
+        }
 
         boolean protects(net.minecraft.client.multiplayer.ClientLevel world, net.minecraft.core.BlockPos pos) {
             if (!dev.slopium.client.Slopium.sableAvailable()) return false;
-            if (!supported) return SableGuard.protects(world,pos);
+            if (!SableGuard.columnBounds()) return SableGuard.protects(world,pos);
             int cx = pos.getX() >> 4, cz = pos.getZ() >> 4;
             if (cx == x && cz == z && !SableGuard.failed()) return false;
             if (SableGuard.protects(world,pos)) return true;
@@ -45,7 +57,7 @@ public final class CreateDistanceControl {
 
     private static Batch snapshot(net.minecraft.client.multiplayer.ClientLevel world, SlopiumConfig c) {
         var client = Minecraft.getInstance();
-        if (world != client.level || client.player == null || client.isPaused() || client.screen != null) return null;
+        if (world != client.level || client.player == null) return null;
         double radius = RenderBudget.radius(c.createTickDistance) + 4.0;
         var target = client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit ? hit.getBlockPos() : null;
         return new Batch(world,world.getGameTime(),client.gameRenderer.getMainCamera().getPosition(),
@@ -75,10 +87,12 @@ public final class CreateDistanceControl {
     private static boolean evaluate(BlockEntity be, Batch batch) {
         var tracked = (TrackedBlockEntity) be;
         var pos = be.getBlockPos();
-        double distanceSq;
+        double distanceSq = Double.POSITIVE_INFINITY;
         if (batch == null || ((SmartBlockEntity) be).isVirtual() || !((CreateState) be).slopium$initialized()
-                || (distanceSq = pos.distToCenterSqr(batch.eye)) <= batch.radiusSq
-                || pos.distToCenterSqr(batch.player) <= 64.0 || pos.equals(batch.target)
+                || pos.equals(batch.target)
+                || ((!batch.direct || !batch.column.distant(batch,pos))
+                    && ((distanceSq = pos.distToCenterSqr(batch.eye)) <= batch.radiusSq
+                        || pos.distToCenterSqr(batch.player) <= 64.0))
                 || batch.column.protects(batch.world, pos)) {
             tracked.slopium$resetHiddenState();
             return false;

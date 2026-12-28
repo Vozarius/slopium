@@ -6,13 +6,25 @@ import net.minecraft.client.Minecraft;
 public final class FactoryDetailControl {
     private FactoryDetailControl() {}
     public static boolean far(FactoryPanelBlockEntity panel, int distance) {
-        if(!ProcessedBlocks.allows(panel))return false;
-        var mc = Minecraft.getInstance(); var level = panel.getLevel(); var pos = panel.getBlockPos();
-        if (level == null || !level.isClientSide || level != mc.level || mc.screen != null || panel.isVirtual()
-                || SableGuard.protects(level,pos)) return false;
-        if (mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
-                && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && hit.getBlockPos().equals(pos)) return false;
+        if (!eligible(panel)) return false;
+        var mc = Minecraft.getInstance();
+        var pos = panel.getBlockPos();
         double radius = RenderBudget.radius(distance);
         return pos.distToCenterSqr(mc.gameRenderer.getMainCamera().getPosition()) > radius*radius;
+    }
+
+    static boolean eligible(FactoryPanelBlockEntity panel) {
+        if (!eligibleLine(panel)) return false;
+        var mc = Minecraft.getInstance();
+        return !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && hit.getBlockPos().equals(panel.getBlockPos()));
+    }
+
+    public static boolean eligibleLine(FactoryPanelBlockEntity panel) {
+        if(!ProcessedBlocks.allows(panel))return false;
+        var mc = Minecraft.getInstance(); var level = panel.getLevel(); var pos = panel.getBlockPos();
+        if (level == null || !level.isClientSide || level != mc.level || panel.isVirtual()
+                || SableGuard.protects(level,pos)) return false;
+        return true;
     }
 }

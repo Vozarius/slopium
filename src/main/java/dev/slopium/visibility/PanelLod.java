@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.state.BlockState;
 /** Work in the board's local XZ plane, sharing the existing cutout atlas batch. */
 public final class PanelLod {
     private PanelLod() {}
+    public static final ThreadLocal<PanelPrefixes> PREFIXES = ThreadLocal.withInitial(PanelPrefixes::new);
 
     private static void orient(PoseStack pose, BlockState state) {
         pose.pushPose();
@@ -27,30 +28,43 @@ public final class PanelLod {
         pose.translate(-.5,-.5,-.5);
     }
 
-    public static boolean icons(FactoryPanelBlockEntity board, PoseStack pose, MultiBufferSource buffers, int light) {
+    public static boolean icons(FactoryPanelBlockEntity board, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         if (!FactoryDetailControl.far(board,2)) return false;
         var mc = Minecraft.getInstance();
-        // Validate the entire board before emitting vertices. A single fallback
-        // must never draw earlier slots twice. Four slots, no per-board array.
+        // A 3D filter should not force native rendering of the other three slots.
         TextureAtlasSprite tl = null, tr = null, bl = null, br = null;
         for (var panel : board.panels.values()) {
             if (!panel.isActive()) continue;
             var stack = panel.getFilter();
             if (stack.isEmpty()) continue;
-            if (stack.hasFoil() || stack.getItem() instanceof net.minecraft.world.item.BlockItem) return false;
-            var model = mc.getItemRenderer().getModel(stack,board.getLevel(),null,0);
-            if (model.isGui3d() || model.isCustomRenderer()) return false;
-            var sprite = model.getParticleIcon();
+            TextureAtlasSprite sprite = null;
+            if (!stack.hasFoil() && !(stack.getItem() instanceof net.minecraft.world.item.BlockItem)) {
+                var model = mc.getItemRenderer().getModel(stack,board.getLevel(),null,0);
+                if (!model.isGui3d() && !model.isCustomRenderer()) sprite = model.getParticleIcon();
+            }
             if (sprite == null || sprite.contents().name().equals(
-                    net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation())) return false;
+                    net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation())) {
+                var transform = panel.getSlotPositioning();
+                var level = board.getLevel();
+                var pos = board.getBlockPos();
+                var state = board.getBlockState();
+                if (!transform.shouldRender(level,pos,state)) continue;
+                pose.pushPose();
+                try {
+                    transform.transform(level,pos,state,pose);
+                    com.simibubi.create.foundation.blockEntity.behaviour.ValueBoxRenderer
+                        .renderItemIntoValueBox(stack,pose,buffers,light,overlay);
+                } finally { pose.popPose(); }
+                continue;
+            }
             switch (panel.slot) {
                 case TOP_LEFT -> tl = sprite;
                 case TOP_RIGHT -> tr = sprite;
                 case BOTTOM_LEFT -> bl = sprite;
                 case BOTTOM_RIGHT -> br = sprite;
-                default -> { return false; }
             }
         }
+        if (tl == null && tr == null && bl == null && br == null) return true;
         orient(pose,board.getBlockState());
         try {
             var out = buffers.getBuffer(RenderType.cutoutMipped());
@@ -72,13 +86,19 @@ public final class PanelLod {
     public static boolean line(FactoryPanelBehaviour panel, FactoryPanelConnection link, PoseStack pose,
                                MultiBufferSource buffers, int light) {
         if (!(panel.blockEntity instanceof FactoryPanelBlockEntity board)
-                || panel.targetedByLinks.containsKey(link.from.pos()) || !FactoryDetailControl.far(board,2)) return false;
+                || panel.targetedByLinks.containsKey(link.from.pos())) return false;
         var mc = Minecraft.getInstance();
-        if (mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
-                && hit.getBlockPos().equals(link.from.pos())) return false;
         var state=board.getBlockState();
         var path=link.getPath(panel.getWorld(),state,panel.getPanelPosition());
         if (path.isEmpty()) return true;
+        Direction first = path.getFirst();
+        int straight = 1;
+        while (straight < path.size() && path.get(straight) == first) straight++;
+        int covered = PREFIXES.get().covered(board.getBlockPos().asLong(), panel.slot.ordinal(), first.ordinal(), straight);
+        if (covered == path.size()) {
+            Telemetry.panelRuns(path.size(),0);
+            return true;
+        }
         var sprite=mc.getBlockRenderer().getBlockModel(Blocks.WHITE_CONCRETE.defaultBlockState()).getParticleIcon();
         int status = panel.getIngredientStatusColor();
         int color = 0xff000000 | status;
@@ -91,17 +111,19 @@ public final class PanelLod {
             default -> 4;
         };
         float x=.25f+.5f*panel.slot.xOffset, z=.25f+.5f*panel.slot.yOffset;
+        x += first.getStepX() * covered * .5f;
+        z += first.getStepZ() * covered * .5f;
         orient(pose,state);
         try {
             var out=buffers.getBuffer(RenderType.cutoutMipped());
             int runs=0;
-            for (int i=0;i<path.size();) {
+            for (int i=covered;i<path.size();) {
                 Direction dir=path.get(i);
-                int end=i+1;
+                int end=i < straight ? straight : i+1;
                 while (end<path.size() && path.get(end)==dir) end++;
                 float x1=x+dir.getStepX()*(end-i)*.5f, z1=z+dir.getStepZ()*(end-i)*.5f;
                 quad(out,pose.last(),sprite,Math.min(x,x1)-.022f,Math.min(z,z1)-.022f,
-                    Math.max(x,x1)+.022f,Math.max(z,z1)+.022f,depth+(dir.getStepX()==0?.001f:0),color,light);
+                    Math.max(x,x1)+.022f,Math.max(z,z1)+.022f,depth+(dir.getStepX()==0?.001f:0),color,net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
                 x=x1; z=z1; i=end; runs++;
             }
             Telemetry.panelRuns(path.size(),runs);
@@ -111,6 +133,16 @@ public final class PanelLod {
 
     private static void quad(VertexConsumer out, PoseStack.Pose pose, TextureAtlasSprite sprite,
                              float x0,float z0,float x1,float z1,float y,int color,int light) {
+        // The same route may be drawn by hundreds of sources. A shared
+        // texel prevents coplanar runs sampling different parts of the atlas.
+        if (color != -1) {
+            float u = (sprite.getU0()+sprite.getU1())*.5f, v = (sprite.getV0()+sprite.getV1())*.5f;
+            vertex(out,pose,x0,y,z0,u,v,color,light);
+            vertex(out,pose,x0,y,z1,u,v,color,light);
+            vertex(out,pose,x1,y,z1,u,v,color,light);
+            vertex(out,pose,x1,y,z0,u,v,color,light);
+            return;
+        }
         vertex(out,pose,x0,y,z0,sprite.getU1(),sprite.getV1(),color,light);
         vertex(out,pose,x0,y,z1,sprite.getU1(),sprite.getV0(),color,light);
         vertex(out,pose,x1,y,z1,sprite.getU0(),sprite.getV0(),color,light);

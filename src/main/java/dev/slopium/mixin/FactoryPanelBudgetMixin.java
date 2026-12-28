@@ -4,28 +4,27 @@ import com.simibubi.create.content.logistics.factoryBoard.*;
 import dev.slopium.client.SlopiumConfig;
 import dev.slopium.client.SlopiumStats;
 import dev.slopium.visibility.RenderBudget;
-import dev.slopium.visibility.SableGuard;
+import dev.slopium.visibility.FactoryDetailControl;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = FactoryPanelRenderer.class, remap = false)
 public abstract class FactoryPanelBudgetMixin {
-    @Unique private static boolean slopium$far(FactoryPanelBehaviour panel, int distance) {
-        if(!dev.slopium.visibility.ProcessedBlocks.allows(panel.blockEntity))return false;
-        var client = Minecraft.getInstance();
-        var level = panel.getWorld();
-        if (level == null || !level.isClientSide || level != client.level || client.screen != null
-                || panel.blockEntity.isVirtual() || SableGuard.protects(level, panel.blockEntity.getBlockPos())) return false;
-        // Always retain nearby controls and the board currently targeted for interaction.
-        var pos = panel.blockEntity.getBlockPos();
-        if (client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getBlockPos().equals(pos)) return false;
-        double radius = RenderBudget.radius(distance) + 2.0;
-        return pos.distToCenterSqr(client.gameRenderer.getMainCamera().getPosition()) > radius * radius;
+    @Inject(method = "renderSafe(Lcom/simibubi/create/content/logistics/factoryBoard/FactoryPanelBlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;II)V", at = @At("HEAD"))
+    private void slopium$beginBoard(FactoryPanelBlockEntity board, float partialTick,
+            com.mojang.blaze3d.vertex.PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buffers,
+            int light, int overlay, CallbackInfo ci) {
+        dev.slopium.visibility.PanelLod.PREFIXES.get().begin(board.getBlockPos().asLong());
     }
+
+    @Inject(method = "renderSafe(Lcom/simibubi/create/content/logistics/factoryBoard/FactoryPanelBlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;II)V", at = @At("RETURN"))
+    private void slopium$endBoard(CallbackInfo ci) {
+        dev.slopium.visibility.PanelLod.PREFIXES.get().end();
+    }
+
     @Inject(method = "renderPath", at = @At("HEAD"), cancellable = true)
     private static void slopium$connection(FactoryPanelBehaviour panel, FactoryPanelConnection connection,
             float partialTick, com.mojang.blaze3d.vertex.PoseStack pose,
@@ -33,16 +32,22 @@ public abstract class FactoryPanelBudgetMixin {
         var c = SlopiumConfig.get();
         boolean skip = c.enabled && c.hideFactoryConnections
             && dev.slopium.visibility.ProcessedBlocks.allows(panel.blockEntity);
-        if (!skip && c.enabled && c.factoryConnectionRange && slopium$far(panel, c.factoryConnectionDistance)) {
-            double radius = RenderBudget.radius(c.factoryConnectionDistance) + 2.0;
+        boolean eligible = !skip && c.enabled && c.factoryConnectionRange
+            && panel.blockEntity instanceof FactoryPanelBlockEntity board && FactoryDetailControl.eligibleLine(board);
+        if (eligible) {
             var client = Minecraft.getInstance();
+            var eye = client.gameRenderer.getMainCamera().getPosition();
             var from = connection.from.pos();
-            boolean targeted = client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
-                && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && hit.getBlockPos().equals(from);
-            skip = !targeted && from.distToCenterSqr(client.gameRenderer.getMainCamera().getPosition()) > radius * radius;
+            var to = panel.blockEntity.getBlockPos();
+            double radius = RenderBudget.radius(c.factoryConnectionDistance) + 2.0;
+            if (to.distToCenterSqr(eye) > radius * radius && from.distToCenterSqr(eye) > radius * radius) {
+                skip = !(client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                    && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    && (hit.getBlockPos().equals(from) || hit.getBlockPos().equals(to)));
+            }
         }
         dev.slopium.client.Telemetry.panelPath(skip);
-        if (!skip && c.enabled && c.panelLod && c.factoryConnectionRange
+        if (!skip && eligible && c.panelLod
                 && dev.slopium.visibility.PanelLod.line(panel,connection,pose,buffers,light)) {
             dev.slopium.client.Telemetry.panelPathEnd();
             ci.cancel(); return;

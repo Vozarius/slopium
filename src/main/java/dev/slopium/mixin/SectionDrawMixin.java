@@ -19,8 +19,8 @@ public abstract class SectionDrawMixin {
         GpuSections.before(matrices,lists,pass,camera,p->original.call(matrices,commands,lists,p,camera,sorted));
         original.call(matrices,commands,lists,pass,camera,sorted);
     }
-    @WrapOperation(method="render",at=@At(value="INVOKE",target="Lnet/caffeinemc/mods/sodium/client/render/chunk/DefaultChunkRenderer;executeDrawBatch(Lnet/caffeinemc/mods/sodium/client/gl/device/CommandList;Lnet/caffeinemc/mods/sodium/client/gl/tessellation/GlTessellation;Lnet/caffeinemc/mods/sodium/client/gl/device/MultiDrawBatch;)V"))
-    private void slopium$draw(CommandList commands,GlTessellation tess,MultiDrawBatch batch,Operation<Void> original,@Local RenderRegion region,@Local(argsOnly=true) TerrainRenderPass pass){
-        if(!GpuSections.draw(commands,tess,batch,region,pass))original.call(commands,tess,batch);
+    @com.llamalad7.mixinextras.injector.v2.WrapWithCondition(method="render",at=@At(value="INVOKE",target="Lnet/caffeinemc/mods/sodium/client/render/chunk/DefaultChunkRenderer;executeDrawBatch(Lnet/caffeinemc/mods/sodium/client/gl/device/CommandList;Lnet/caffeinemc/mods/sodium/client/gl/tessellation/GlTessellation;Lnet/caffeinemc/mods/sodium/client/gl/device/MultiDrawBatch;)V"))
+    private boolean slopium$draw(CommandList commands,GlTessellation tess,MultiDrawBatch batch,@Local RenderRegion region,@Local(argsOnly=true) TerrainRenderPass pass){
+        return !GpuSections.draw(commands,tess,batch,region,pass);
     }
 }

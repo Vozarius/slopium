@@ -16,7 +16,7 @@ public abstract class XaeroWriterMixin {
         var c = SlopiumConfig.get();
         if (!c.enabled || !c.budgetXaeroWriter) return rate;
         var mc = Minecraft.getInstance();
-        if (mc.level == null || mc.screen != null || mc.player == null || mc.isPaused()) return rate;
+        if (mc.level == null || mc.player == null) return rate;
         Telemetry.writerBudgeted();
         return 600;
     }

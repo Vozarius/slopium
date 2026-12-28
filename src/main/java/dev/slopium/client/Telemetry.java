@@ -190,8 +190,9 @@ public final class Telemetry {
         info.put("settings",JSON.toJsonTree(SlopiumConfig.get()));
         info.put("schema",List.of(
             "frame: endUs id intervalUs renderUs tickUs ticks menu paused focused yaw pitch sourceFps outputFps generatedTotal stage=deltaUs...",
-            "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs lightTextureUs",
+            "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs lightTextureUs cumulativeFarLists cumulativeFarEntries",
             "work: frameId xaeroProcessUs cumulativeFlywheelCullUs cumulativeCellTests cumulativeObjectTestsAvoided cumulativeObjectTests (counters require diagnostics)",
+            "screen: frameId screenClass (no text or title)",
             "panels: frameId flatIcons originalSegments mergedRuns",
             "paths: frameId rendered skipped cpuWallUs (included in renderUs)",
             "gpu: frameId timestampSpanUs (includes idle, delayed, missing if unavailable)",
@@ -253,11 +254,13 @@ public final class Telemetry {
         row("frame\t"+((now-start)/1000)+"\t"+frame+"\t"+dt/1000+"\t"+(now-pre)/1000+"\t"+tickCost/1000
             +"\t"+ticks+"\t"+menu+"\t"+mc.isPaused()+"\t"+mc.isWindowActive()+"\t"+cam.getYRot()+"\t"+cam.getXRot()
             +"\t"+Math.round(fps.source())+"\t"+Math.round(fps.output())+"\t"+fps.generated()+stages);
+        if (mc.screen != null) row("screen\t"+frame+"\t"+mc.screen.getClass().getName());
         row("work\t"+frame+"\t"+mapNs/1000+"\t"+SlopiumStats.flywheelCullNanos/1000+"\t"
             +SlopiumStats.cellTests+"\t"+SlopiumStats.cellSkips+"\t"+SlopiumStats.cameraChecks);
         row("cost\t"+frame+"\t"+entityNs/1000+"\t"+blockNs/1000+"\t"+particleNs/1000+"\t"
             +writerNs/1000+"\t"+budgetCalls+"\t"+SlopiumStats.distanceCreateTicksSkipped+"\t"
-            +dev.slopium.visibility.GpuSections.passes+"\t"+dev.slopium.visibility.GpuSections.submitNanos/1000+"\t"+lightNs/1000);
+            +dev.slopium.visibility.GpuSections.passes+"\t"+dev.slopium.visibility.GpuSections.submitNanos/1000+"\t"+lightNs/1000
+            +"\t"+dev.slopium.visibility.SectionDrawBudget.sections+"\t"+dev.slopium.visibility.SectionDrawBudget.entries);
         lightNs=0;
         mapNs=entityNs=blockNs=particleNs=writerNs=0;
         budgetCalls=0;
