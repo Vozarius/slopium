@@ -53,6 +53,7 @@ final class SmokeVisibilityPoolChecks {
         if(CreateOcclusion.hidden(target,eye,true))throw new AssertionError("Unloaded geometry hidden");
         level.loaded=true;
         SmokeVisibilityReuseChecks.run(level,frame);
+        seamAndGlass(level,frame);
         SmokeCameraChecks.run();
         // A full particle quota must not consume mechanism capacity or starve its queue.
         VisibilityPool.clear();level.wall=Blocks.GLASS.defaultBlockState();WallOcclusion.invalidate();
@@ -64,5 +65,44 @@ final class SmokeVisibilityPoolChecks {
         if(java.util.Arrays.stream(net.minecraft.client.renderer.LevelRenderer.class.getDeclaredMethods()).noneMatch(m->m.getName().endsWith("slopium$visibilityFrame")))
             throw new AssertionError("Frame processor hook missing");
         com.mojang.logging.LogUtils.getLogger().info("SLOPIUM_SMOKE: shared pool: zero reader rays, both modes in one traversal, stable deferred results, camera/geometry refresh, particles and frame hook passed");
+    }
+
+    private static void seamAndGlass(SmokeWallChecks.TestLevel level, Field frame) throws ReflectiveOperationException {
+        var eye=new Vec3(.5,.8,.5);
+        var handle=new VisibilityPool.Handle(new Vec3(12.5,.5,.5));
+        var box=new net.minecraft.world.phys.AABB(12,-.2,.1,13,1.9,.9);
+        VisibilityPool.clear();
+        level.wall=Blocks.GLASS.defaultBlockState();
+        level.secondBlock=true;
+        try {
+            VisibilityPool.read(handle,eye,true);
+            VisibilityPool.read(handle,eye,false);
+            pump(frame,eye);
+            if(!VisibilityPool.provesHidden(handle,eye,true,box) || VisibilityPool.provesHidden(handle,eye,false,box))
+                throw new AssertionError("Glass seam or mixed blocker policy failed");
+            var load=new Vec3(12.75,.95,.5);
+            VisibilityPool.hiddenLoad(load,eye,true);
+            pump(frame,eye);
+            if(!VisibilityPool.hiddenLoad(load,eye,true))throw new AssertionError("Covered belt load was missed");
+            level.gap=true;
+            VisibilityGeometry.invalidate(new BlockPos(4,1,0));
+            if(VisibilityPool.hiddenLoad(load,eye,true))throw new AssertionError("Load hidden through a new gap");
+            if(VisibilityPool.provesHidden(handle,eye,true,box)) throw new AssertionError("Stale seam after opening window");
+            level.gap=false;
+            level.wall=Blocks.STONE.defaultBlockState();
+            VisibilityGeometry.invalidate(new BlockPos(4,0,0));
+            VisibilityPool.read(handle,eye,false);
+            pump(frame,eye);
+            if(!VisibilityPool.provesHidden(handle,eye,false,box)) throw new AssertionError("Opaque seam failed");
+            if(!VisibilityPool.hiddenCracks(new BlockPos(12,0,0),eye)
+                    || VisibilityPool.hiddenCracks(new BlockPos(12,0,0),new Vec3(11,.5,.5)))
+                throw new AssertionError("Breaking overlay coverage or near guard failed");
+            if(VisibilityPool.provesHidden(handle,new Vec3(9,.5,.5),false,box)) throw new AssertionError("Crossed wall still hides");
+            com.mojang.logging.LogUtils.getLogger().info("SLOPIUM_SMOKE: mixed blockers, glass/stone seams, opening and crossing passed");
+        } finally {
+            level.secondBlock=false;
+            level.gap=false;
+            VisibilityPool.clear();
+        }
     }
 }

@@ -10,6 +10,14 @@ public final class BenchmarkPlan {
         "opaqueGlassParticles", "createRenderAnyBlock", "flywheelAnyBlock", "animationAnyBlock", "tickAnyBlock", "sectionsAnyBlock");
     private static final Map<String,String> PARENTS = Map.of(
         "visibleSections", "gpuGlassCulling", "lightQueryCache", "indexedLighting");
+    private static final Set<String> TICK_MODES = Set.of("freezeCreateClientTicks","occludeCreateTicks",
+        "distanceCreateTicks","throttleHiddenCreate");
+    private static void enable(JsonObject settings,String key) {
+        if (TICK_MODES.contains(key)) {
+            for (var mode:TICK_MODES) settings.addProperty(mode,mode.equals(key));
+            if (!key.equals("occludeCreateTicks")) settings.addProperty("tickAnyBlock",false);
+        } else settings.addProperty(key,true);
+    }
     private BenchmarkPlan() {}
 
     public static JsonObject reference(JsonObject saved) {
@@ -28,7 +36,8 @@ public final class BenchmarkPlan {
             String key=entry.getKey();
             if(!entry.getValue().isJsonPrimitive()||!entry.getValue().getAsJsonPrimitive().isBoolean()
                 ||key.startsWith("frameGeneration")||EXCLUDED.contains(key))continue;
-            var c=base.deepCopy();boolean next=!entry.getValue().getAsBoolean();c.addProperty(key,next);
+            var c=base.deepCopy();boolean next=!entry.getValue().getAsBoolean();
+            if(next)enable(c,key);else c.addProperty(key,false);
             if(next&&PARENTS.containsKey(key))c.addProperty(PARENTS.get(key),true);
             variants.add(new Trial(key+"="+next, category(key), c,false));
         }
@@ -46,6 +55,7 @@ public final class BenchmarkPlan {
         addGroup(variants,base,"combined",List.of("cacheParticleLight","particleRange","occludeParticles","particleBudget","occludeCreateRendering","occludeFlywheel","occludeCreateAnimations","throttleCreateVisuals","factoryItemRange","factoryBulbRange","factoryConnectionRange","itemStackLod","itemImpostors","limitItemRendering"));
         for(String mode:List.of("SIMPLE","FSR"))for(boolean parallel:new boolean[]{false,true}) {
             var c=base.deepCopy();c.addProperty("frameGenerationMode",mode);c.addProperty("frameGenerationParallel",parallel);
+            if(mode.equals("FSR"))c.addProperty("frameGenerationLowLatency",false);
             variants.add(new Trial("FG="+mode+"/parallel="+parallel,"frame generation; compare source AND output",c,false));
         }
         if(extended) {
@@ -59,10 +69,11 @@ public final class BenchmarkPlan {
             }
             for(int budget:new int[]{32,256}){var c=base.deepCopy();c.addProperty("particleBudget",true);c.addProperty("particlesPerTick",budget);variants.add(new Trial("particlesPerTick="+budget,"particle density tradeoff",c,false));}
             for(String[] pair:new String[][]{{"createVisualInterval","throttleCreateVisuals"},{"createTickInterval","distanceCreateTicks"},{"hiddenTickInterval","throttleHiddenCreate"}})
-                for(int interval:new int[]{2,8}){var c=base.deepCopy();c.addProperty(pair[1],true);c.addProperty(pair[0],interval);variants.add(new Trial(pair[0]+"="+interval,"update cadence tradeoff",c,false));}
+                for(int interval:new int[]{2,8}){var c=base.deepCopy();enable(c,pair[1]);c.addProperty(pair[0],interval);variants.add(new Trial(pair[0]+"="+interval,"update cadence tradeoff",c,false));}
             for(int radius:new int[]{0,2}){var c=base.deepCopy();c.addProperty("visibleSections",true);c.addProperty("gpuGlassCulling",true);c.addProperty("minimumSections",radius);variants.add(new Trial("minimumSections="+radius,"GPU section visibility; protected radius",c,false));}
             for(String mode:List.of("SIMPLE","FSR"))for(int multiplier:new int[]{2,4,8}) {
                 var c=base.deepCopy();c.addProperty("frameGenerationMode",mode);c.addProperty("frameGenerationParallel",true);c.addProperty("frameGenerationAmortize",false);c.addProperty("frameGenerationMultiplier",multiplier);
+                if(mode.equals("FSR"))c.addProperty("frameGenerationLowLatency",false);
                 variants.add(new Trial("FG="+mode+"/parallel/x"+multiplier,"frame generation; compare source AND output",c,false));
             }
             // All six pairs of the four independent groups, as well as the all-groups trial above.

@@ -9,10 +9,9 @@ public final class CreateWallControl {
     private CreateWallControl() {}
     public static boolean hidden(BlockEntity be) { return hidden(be, false); }
     public static boolean hidden(BlockEntity be, boolean anyBlock) {
-        return Boolean.TRUE.equals(decision(be,anyBlock,true));
+        return Boolean.TRUE.equals(decision(be,anyBlock));
     }
-    public static Boolean decision(BlockEntity be, boolean anyBlock) { return decision(be,anyBlock,false); }
-    private static Boolean decision(BlockEntity be, boolean anyBlock, boolean queued) {
+    public static Boolean decision(BlockEntity be, boolean anyBlock) {
         if(!ProcessedBlocks.allows(be))return false;
         return decisionSelected(be,anyBlock);
     }

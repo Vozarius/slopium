@@ -18,20 +18,24 @@ final class SmokeRadicalChecks {
             long before = SlopiumStats.particleBudgetSkipped;
             engine.add(null); // Must return before the original queue can touch this sentinel.
             if (SlopiumStats.particleBudgetSkipped != before + 1) throw new AssertionError("Particle admission hook missing");
+            long batches = SlopiumStats.debrisBatchesSkipped;
+            engine.destroy(net.minecraft.core.BlockPos.ZERO, net.minecraft.world.level.block.Blocks.COBBLESTONE.defaultBlockState());
+            if (SlopiumStats.debrisBatchesSkipped != batches + 1 || SlopiumStats.particleBudgetSkipped != before + 1)
+                throw new AssertionError("Full budget still allocated debris");
             var hook = Arrays.stream(engine.getClass().getDeclaredMethods()).filter(m -> m.getName().endsWith("slopium$limitEmission")).findFirst().orElseThrow();
             hook.setAccessible(true);
             var reset = Arrays.stream(engine.getClass().getDeclaredMethods()).filter(m -> m.getName().endsWith("slopium$resetBudget")).findFirst().orElseThrow();
             reset.setAccessible(true); reset.invoke(engine, new CallbackInfo("reset", false));
             c.particlesPerTick = 2;
             for (int i = 0; i < 3; i++) {
-                var ci = new CallbackInfo("add", true); hook.invoke(engine, ci);
+                var ci = new CallbackInfo("add", true); hook.invoke(engine, null, ci);
                 if (ci.isCancelled() != (i == 2)) throw new AssertionError("Particle quota failed");
             }
             c.enabled = false;
-            var disabled = new CallbackInfo("add", true); hook.invoke(engine, disabled);
+            var disabled = new CallbackInfo("add", true); hook.invoke(engine, null, disabled);
             if (disabled.isCancelled()) throw new AssertionError("Particle global off failed");
             c.enabled = true;
-            var after = new CallbackInfo("add", true); hook.invoke(engine, after);
+            var after = new CallbackInfo("add", true); hook.invoke(engine, null, after);
             if (after.isCancelled()) throw new AssertionError("Particle reenable retained stale budget");
             var type = Class.forName("net.minecraft.client.renderer.texture.SpriteContents$InterpolationData");
             Object interpolation = allocate(type);

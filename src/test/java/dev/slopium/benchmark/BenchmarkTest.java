@@ -8,6 +8,69 @@ import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BenchmarkTest {
+    @Test void cityReplacesWallTicksAndKeepsFlywheelOcclusion() {
+        var c = new SlopiumConfig();
+        c.occludeCreateTicks = c.throttleHiddenCreate = c.freezeCreateClientTicks = true;
+        c.occludeFlywheel = c.flywheelAnyBlock = true;
+        c.frameGenerationMode = dev.slopium.framegen.FrameGenerationMode.FSR;
+        c.blockEntityRenderDistance = 63;
+        c.createVisualDistance = 12;
+        c.createVisualInterval = 10;
+        c.applyCityProfile();
+        assertTrue(c.factoryConnectionRange && c.factoryItemRange && c.factoryBulbRange);
+        assertFalse(c.spatialCulling);
+        assertEquals(2, c.factoryConnectionDistance);
+        assertEquals(10, c.factoryItemDistance);
+        assertEquals(12, c.factoryBulbDistance);
+        assertTrue(c.limitBlockEntityRendering && c.throttleCreateVisuals);
+        assertEquals(32, c.blockEntityRenderDistance);
+        assertEquals(12, c.createVisualDistance);
+        assertEquals(10, c.createVisualInterval);
+        assertTrue(c.cityCadence && c.distanceCreateTicks && c.occludeFlywheel && c.flywheelAnyBlock);
+        assertFalse(c.occludeCreateTicks || c.throttleHiddenCreate || c.freezeCreateClientTicks);
+        assertEquals(dev.slopium.framegen.FrameGenerationMode.OFF, c.frameGenerationMode);
+        c.applyFactoryProfile();
+        assertFalse(c.cityCadence || c.spatialCulling);
+    }
+
+    @Test void factoryProfilePreservesMachineryAndUsesRealFrames() {
+        var c = new SlopiumConfig();
+        c.disableFlywheelRendering = c.freezeCreateAnimations = c.freezeCreateClientTicks = true;
+        c.disableBlockEntityRendering = c.disableParticles = true;
+        c.frameGenerationMode = dev.slopium.framegen.FrameGenerationMode.FSR;
+        c.applyFactoryProfile();
+        assertEquals(dev.slopium.framegen.FrameGenerationMode.OFF,c.frameGenerationMode);
+        assertFalse(c.disableFlywheelRendering || c.freezeCreateAnimations || c.freezeCreateClientTicks
+            || c.disableBlockEntityRendering || c.disableParticles || c.hideAllCreateModels);
+        assertTrue(c.particlesPerTick>0 && c.distanceCreateTicks && c.throttleCreateVisuals);
+        var first=new Gson().toJson(c);
+        c.applyFactoryProfile();
+        assertEquals(first,new Gson().toJson(c));
+    }
+    @Test void trialsSelectOneTickModeAndNativeFsr() {
+        var modes=List.of("freezeCreateClientTicks","occludeCreateTicks","distanceCreateTicks","throttleHiddenCreate");
+        for(String initial:modes) {
+            var cfg=config();
+            cfg.addProperty(initial,true);
+            for(var trial:BenchmarkPlan.build(cfg,true)) {
+                var c=trial.settings();
+                assertTrue(modes.stream().filter(k->c.get(k).getAsBoolean()).count()<=1,trial.id());
+                if(trial.id().startsWith("FG=FSR")) assertFalse(c.get("frameGenerationLowLatency").getAsBoolean());
+            }
+        }
+    }
+    @Test void enteringAndLeavingGlassSectionModeRechecksBackend() {
+        var any=config();
+        var keys=List.of("visibleSections","sectionsAnyBlock","gpuGlassCulling");
+        keys.forEach(k->any.addProperty(k,true));
+        for(String key:keys){
+            var other=any.deepCopy();
+            other.addProperty(key,false);
+            assertTrue(AnalysisChanges.between(other,any).terrain());
+            assertTrue(AnalysisChanges.between(any,other).terrain());
+            assertFalse(AnalysisChanges.between(config(),other).terrain());
+        }
+    }
     private JsonObject config(){return new Gson().toJsonTree(new SlopiumConfig()).getAsJsonObject();}
     @Test void planIsDeterministicBoundedAndDoesNotMutateSavedSettings(){
         var saved=config();saved.addProperty("enabled",false);saved.addProperty("frameGenerationMode","SIMPLE");var copy=saved.deepCopy();
@@ -41,6 +104,7 @@ class BenchmarkTest {
         var a=config();var b=a.deepCopy();b.addProperty("cameraCulling",true);b.addProperty("occludeCreateTicks",true);
         assertEquals(new AnalysisChanges(false,false,false),AnalysisChanges.between(a,b));
         b.addProperty("createLight",false);assertTrue(AnalysisChanges.between(a,b).terrain());
+        b=a.deepCopy();b.addProperty("limitMeshWorkers",true);assertTrue(AnalysisChanges.between(a,b).terrain());
         b=a.deepCopy();b.addProperty("frameGenerationMode","SIMPLE");assertEquals(new AnalysisChanges(false,true,false),AnalysisChanges.between(a,b));
         b=a.deepCopy();b.addProperty("processedBlockMode","BLACKLIST");assertEquals(new AnalysisChanges(false,false,true),AnalysisChanges.between(a,b));
     }

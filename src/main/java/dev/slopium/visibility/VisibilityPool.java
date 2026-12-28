@@ -12,16 +12,12 @@ import java.util.*;
 public final class VisibilityPool {
     private record Key(int x, int y, int z, boolean mechanism) {}
     private static final class Entry {
+        CameraCells.Cell cell;
         final Key key;
         Vec3 point;
         Vec3 eye, samplePoint;
-        BlockPos witness;
-        BlockPos shapeWitness;
-        long shapeGeneration=Long.MIN_VALUE,shapeVersion;
-        java.util.List<net.minecraft.world.phys.AABB> opaqueBoxes=List.of(),anyBoxes=List.of();
-        Vec3 proofEye;
-        net.minecraft.world.phys.AABB proofBounds;
-        int proofKnown,proofResult;
+        BlockPos witness, anyWitness;
+        ModelProof opaqueProof, anyProof;
         long geometryGeneration, traced;
         long[] columns, versions;
         int pathCount;
@@ -44,6 +40,7 @@ public final class VisibilityPool {
         public net.minecraft.world.phys.AABB bounds, rawBounds;
         public Handle(Vec3 point){this.point=point;}
     }
+    private static final CameraCells CELLS = new CameraCells();
     private static long generation;
     private static Entry entry(Handle handle){
         if(handle.generation!=generation || handle.entry==null || !handle.entry.live){
@@ -67,7 +64,7 @@ public final class VisibilityPool {
 
     private static void world(ClientLevel level) {
         if(world==level) return;
-        generation++; TABLE.clear(); CREATE.clear(); PARTICLES.clear(); SWEEP.clear();
+        generation++; CELLS.clear(); TABLE.clear(); CREATE.clear(); PARTICLES.clear(); SWEEP.clear();
         VisibilityGeometry.reset();
         SectionVisibility.clear();
         cameraFrustum=null;cameraFrame=Long.MIN_VALUE;
@@ -76,7 +73,7 @@ public final class VisibilityPool {
     }
     public static void clear() { world(null); }
     private static void discard(Entry e) {
-        if(TABLE.remove(e.key,e)) { e.live=false; if(e.key.mechanism) createEntries--; else particleEntries--; }
+        if(TABLE.remove(e.key,e)) { e.live=false; if(e.cell!=null) CELLS.leave(e.cell); if(e.key.mechanism) createEntries--; else particleEntries--; }
     }
     private static boolean finite(Vec3 p) { return Double.isFinite(p.x)&&Double.isFinite(p.y)&&Double.isFinite(p.z); }
     private static void enqueue(Entry e) {
@@ -115,8 +112,15 @@ public final class VisibilityPool {
     private static boolean outsideCamera(Entry e,net.minecraft.world.phys.AABB bounds,SlopiumConfig c){
         if(e==null)return false;
         if(e.cameraFrame!=cameraRevision||!bounds.equals(e.bounds)) {
-            e.outside=!cameraFrustum.isVisible(bounds);e.bounds=bounds;e.cameraFrame=cameraRevision;
-            if(c.diagnostics) SlopiumStats.cameraChecks++;
+            boolean groupOutside = false;
+            if (c.spatialCulling && e.key.mechanism) {
+                // Pool keys are eighths of blocks. Arithmetic shift floors negative coordinates.
+                if (e.cell == null) e.cell = CELLS.join(e.key.x >> 3, e.key.y >> 3, e.key.z >> 3);
+                groupOutside = e.cell.excludes(bounds, cameraFrustum, cameraRevision, c.diagnostics);
+            }
+            e.outside=groupOutside || !cameraFrustum.isVisible(bounds);
+            e.bounds=bounds;e.cameraFrame=cameraRevision;
+            if(c.diagnostics && !groupOutside) SlopiumStats.cameraChecks++;
         }
         if(e.outside&&c.diagnostics) SlopiumStats.cameraRejects++;
         return e.outside;
@@ -169,35 +173,38 @@ public final class VisibilityPool {
         return (e.knownMask&mode)!=0 ? (e.result & mode)!=0 : null;
     }
     public static long cameraRevision(){return cameraRevision;}
+    public static boolean hiddenCracks(BlockPos pos, Vec3 eye) {
+        if (pos.distToCenterSqr(eye) < 64) return false;
+        Vec3 center = Vec3.atCenterOf(pos);
+        if (!Boolean.TRUE.equals(read(center,eye,true,false))) return false;
+        return provesHidden(entry(center,true),eye,false,new net.minecraft.world.phys.AABB(pos).inflate(.25));
+    }
+    // Keep moving loads in a stable one-block cell. Prove coverage of the entire
+    // cell plus the item's envelope, never just the controller or the item centre.
+    public static boolean hiddenLoad(Vec3 position, Vec3 eye, boolean any) {
+        if (!finite(position) || position.distanceToSqr(eye) < 64) return false;
+        var cell = new Vec3(Math.floor(position.x)+.5, Math.floor(position.y+.5), Math.floor(position.z)+.5);
+        if (!Boolean.TRUE.equals(read(cell,eye,true,any))) return false;
+        return provesHidden(entry(cell,true),eye,any,new net.minecraft.world.phys.AABB(cell,cell).inflate(1.5));
+    }
     /** Re-prove a hidden MODEL against its remembered blocker, never against an old centre-ray result.
-     * Unknown/partial bounds stay visible. The two policies share the same pool and witness geometry. */
+     * Unknown/partial bounds stay visible. A nearer glass pane must survive an opaque query. */
     public static boolean provesHidden(Handle handle,Vec3 eye,boolean any,net.minecraft.world.phys.AABB bounds){
         var mc=Minecraft.getInstance();
         if(!mc.isSameThread()||mc.level==null||world!=mc.level||bounds==null||!finite(eye))return false;
-        Entry e=entry(handle);
+        return provesHidden(entry(handle),eye,any,bounds);
+    }
+    private static boolean provesHidden(Entry e,Vec3 eye,boolean any,net.minecraft.world.phys.AABB bounds) {
         int mode=any?2:1;
-        if(e==null||(e.knownMask&mode)==0||(e.result&mode)==0||e.witness==null)return false;
-        BlockPos blocker=e.witness;
-        if(!world.hasChunkAt(blocker))return false;
-        long gen=VisibilityGeometry.generation();
-        long version=VisibilityGeometry.version(net.minecraft.world.level.ChunkPos.asLong(blocker.getX()>>4,blocker.getZ()>>4));
-        if(!blocker.equals(e.shapeWitness)||gen!=e.shapeGeneration||version!=e.shapeVersion){
-            var state=world.getBlockState(blocker);
-            e.opaqueBoxes=OccluderShapes.volume(state,world,blocker,false).toAabbs();
-            e.anyBoxes=OccluderShapes.volume(state,world,blocker,true).toAabbs();
-            e.shapeWitness=blocker;e.shapeGeneration=gen;e.shapeVersion=version;e.proofKnown=0;
+        if(e==null||(e.knownMask&mode)==0||(e.result&mode)==0)return false;
+        BlockPos blocker=any?e.anyWitness:e.witness;
+        if(blocker==null||!world.hasChunkAt(blocker))return false;
+        ModelProof proof=any?e.anyProof:e.opaqueProof;
+        if(proof==null) {
+            proof=new ModelProof();
+            if(any)e.anyProof=proof;else e.opaqueProof=proof;
         }
-        if(!eye.equals(e.proofEye)||!bounds.equals(e.proofBounds)){
-            e.proofEye=eye;e.proofBounds=bounds;e.proofKnown=0;
-        }
-        if((e.proofKnown&mode)!=0)return (e.proofResult&mode)!=0;
-        e.proofKnown|=mode;e.proofResult&=~mode;
-        var boxes=any?e.anyBoxes:e.opaqueBoxes;
-        if(boxes.size()>16)return false;
-        double x=blocker.getX(),y=blocker.getY(),z=blocker.getZ();
-        for(var box:boxes)if(BlockShadow.covers(box.minX,box.minY,box.minZ,box.maxX,box.maxY,box.maxZ,
-            bounds.minX-x,bounds.minY-y,bounds.minZ-z,bounds.maxX-x,bounds.maxY-y,bounds.maxZ-z,eye.x-x,eye.y-y,eye.z-z)){e.proofResult|=mode;return true;}
-        return false;
+        return proof.covers(world,blocker,eye,bounds,any);
     }
     /** Called once at LevelRenderer entry, after the camera has been positioned. */
     public static void process(Vec3 eye) {
@@ -259,17 +266,24 @@ public final class VisibilityPool {
         }
         // A fresh intersection with one remembered blocker proves occlusion even after camera movement.
         // Full-cube broad phase is necessary: isSolidRender alone assumes the ray visits this cell.
-        if(e.witness!=null && e.witness.distToCenterSqr(eye)>=16 && (!e.key.mechanism||!e.witness.equals(target)) && world.hasChunkAt(e.witness)
-            && net.minecraft.world.phys.shapes.Shapes.block().clip(eye,point,e.witness)!=null) {
+        // A nearer transparent cell can turn solid or leave the ray as the camera moves.
+        // Validate that first cell before reusing a more distant opaque result.
+        BlockPos reuse=e.anyWitness;
+        if(reuse!=null && reuse.distToCenterSqr(eye)>=16 && (!e.key.mechanism||!reuse.equals(target)) && world.hasChunkAt(reuse)
+            && net.minecraft.world.phys.shapes.Shapes.block().clip(eye,point,reuse)!=null) {
             if(SlopiumConfig.get().diagnostics) SlopiumStats.visibilityCells++;
-            int mask=OccluderShapes.mask(world.getBlockState(e.witness),world,e.witness,eye,point);
+            int mask=OccluderShapes.mask(world.getBlockState(reuse),world,reuse,eye,point);
             if((mask&1)!=0 || (e.wanted==2 && (mask&2)!=0)) {
                 e.pathValid=false; // This proves hiding, not visibility of the rest of the path.
                 if(SlopiumConfig.get().diagnostics) SlopiumStats.visibilityWitnessReuse++;
-                return (mask&1)!=0?15:10;
+                if ((mask&1)!=0) {
+                    e.witness=reuse;
+                    return 15;
+                }
+                return 10;
             }
         }
-        e.pathValid=false; e.pathCount=0; e.witness=null;
+        e.pathValid=false; e.pathCount=0; e.witness=null; e.anyWitness=null;
         if(e.columns==null) { e.columns=new long[16]; e.versions=new long[16]; }
         if(SlopiumConfig.get().diagnostics) {
             SlopiumStats.visibilityRays++;
@@ -290,9 +304,9 @@ public final class VisibilityPool {
             if(SlopiumConfig.get().diagnostics) SlopiumStats.visibilityCells++;
             int mask=OccluderShapes.mask(world.getBlockState(pos),world,pos,eye,point);
             found[0]|=mask;
+            if((mask&2)!=0 && entry.anyWitness==null) entry.anyWitness=pos.immutable();
             if((mask&1)!=0) { entry.witness=pos.immutable();return 15; }
             if((mask&2)!=0) {
-                entry.witness=pos.immutable();
                 if(entry.wanted==2) return 10; // Opaque was not requested; do not traverse the factory behind the glass.
             }
             return null;
@@ -306,6 +320,6 @@ public final class VisibilityPool {
         Entry e=TABLE.get(new Key((int)Math.floor(p.x*8),(int)Math.floor(p.y*8),(int)Math.floor(p.z*8),true));
         return e==null?"Pool: not requested": "Pool: opaque="+((e.knownMask&1)!=0?(e.result&1)!=0:"unknown")
             +" | any="+((e.knownMask&2)!=0?(e.result&2)!=0:"unknown")+" | queued="+e.queued
-            +" | sample age="+(e.known?Slopium.frame()-e.sampled:"never")+" frames | blocker="+e.witness+" | witness shapes="+e.anyBoxes.size();
+            +" | sample age="+(e.known?Slopium.frame()-e.sampled:"never")+" frames | blocker="+e.witness+" | any blocker="+e.anyWitness;
     }
 }

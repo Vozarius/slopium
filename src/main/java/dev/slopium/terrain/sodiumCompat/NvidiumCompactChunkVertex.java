@@ -58,7 +58,7 @@ public class NvidiumCompactChunkVertex implements ChunkVertexType {
             int light = compactLight(vertex.light);
 
             MemoryUtil.memPutInt(ptr + 0, (encodePosition(vertex.x) << 0) | (encodePosition(vertex.y) << 16));
-            MemoryUtil.memPutInt(ptr + 4, (encodePosition(vertex.z) << 0) | ((material & 255) << 16) | ((light&0xFF)<<24));
+            MemoryUtil.memPutInt(ptr + 4, encodePosition(vertex.z) | (MeshSegments.flags(material) << 16) | ((light&0xFF)<<24));
             MemoryUtil.memPutInt(ptr + 8, (encodeColor(vertex.color, vertex.ao) << 0) | (((light>>8)&0xFF) << 24));
             MemoryUtil.memPutInt(ptr + 12, encodeTexture(vertex.u, vertex.v));
 

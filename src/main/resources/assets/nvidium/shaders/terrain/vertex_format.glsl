@@ -27,7 +27,7 @@ bool hasMipping(Vertex v) {
 }
 
 float decodeVertexAlphaCutoff(Vertex v) {
-    return (float[](0.0f, 0.1f,0.5f))[((v.y>>16)&int16_t(3))];
+    return (float[](0.0f, 0.1f, 0.5f, 1.0f))[((v.y>>16)&int16_t(3))];
 }
 
 uint rawVertexAlphaCutoff(Vertex v) {
@@ -35,7 +35,7 @@ uint rawVertexAlphaCutoff(Vertex v) {
 }
 
 float getVertexAlphaCutoff(uint v) {
-    return (float[](0.0f, 0.1f,0.5f))[v];
+    return (float[](0.0f, 0.1f, 0.5f, 1.0f))[v];
 }
 
 vec2 decodeLightUV(Vertex v) {

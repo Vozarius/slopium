@@ -31,16 +31,25 @@ public abstract class FactoryPanelBudgetMixin {
             float partialTick, com.mojang.blaze3d.vertex.PoseStack pose,
             net.minecraft.client.renderer.MultiBufferSource buffers, int light, int overlay, CallbackInfo ci) {
         var c = SlopiumConfig.get();
-        if (c.enabled && c.hideFactoryConnections && dev.slopium.visibility.ProcessedBlocks.allows(panel.blockEntity)) {
-            if (c.diagnostics) SlopiumStats.factoryPathsSkipped++;
-            ci.cancel(); return;
+        boolean skip = c.enabled && c.hideFactoryConnections
+            && dev.slopium.visibility.ProcessedBlocks.allows(panel.blockEntity);
+        if (!skip && c.enabled && c.factoryConnectionRange && slopium$far(panel, c.factoryConnectionDistance)) {
+            double radius = RenderBudget.radius(c.factoryConnectionDistance) + 2.0;
+            var client = Minecraft.getInstance();
+            var from = connection.from.pos();
+            boolean targeted = client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK && hit.getBlockPos().equals(from);
+            skip = !targeted && from.distToCenterSqr(client.gameRenderer.getMainCamera().getPosition()) > radius * radius;
         }
-        if (!c.enabled || !c.factoryConnectionRange || !slopium$far(panel, c.factoryConnectionDistance)) return;
-        // Retain a connection if either endpoint is nearby. This is an explicit detail range, not occlusion.
-        double radius = RenderBudget.radius(c.factoryConnectionDistance) + 2.0;
-        if (connection.from.pos().distToCenterSqr(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition()) <= radius * radius) return;
-        if (c.diagnostics) SlopiumStats.factoryPathsSkipped++;
-        ci.cancel();
+        dev.slopium.client.Telemetry.panelPath(skip);
+        if (skip) {
+            if (c.diagnostics) SlopiumStats.factoryPathsSkipped++;
+            ci.cancel();
+        }
+    }
+    @Inject(method = "renderPath", at = @At("RETURN"))
+    private static void slopium$endPath(CallbackInfo ci) {
+        dev.slopium.client.Telemetry.panelPathEnd();
     }
     @Inject(method = "renderBulb", at = @At("HEAD"), cancellable = true)
     private static void slopium$bulb(FactoryPanelBehaviour panel, float partialTick,

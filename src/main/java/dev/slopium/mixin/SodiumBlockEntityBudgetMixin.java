@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import dev.slopium.client.SlopiumConfig;
 import dev.slopium.client.SlopiumStats;
 import dev.slopium.visibility.RenderBudget;
+import dev.slopium.visibility.CreateWallControl;
 import dev.slopium.visibility.SableGuard;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -29,21 +30,30 @@ public abstract class SodiumBlockEntityBudgetMixin {
             @Local(argsOnly = true, ordinal = 1) double y,
             @Local(argsOnly = true, ordinal = 2) double z) {
         var c = SlopiumConfig.get();
-        if (c.enabled && (c.hideAllCreateModels || c.cameraCulling || c.occludeCreateRendering)
-                && dev.slopium.visibility.ProcessedBlocks.allows(be)
-                && (c.hideAllCreateModels
-                || (!dev.slopium.visibility.GpuSections.requested() && c.cameraCulling && dev.slopium.visibility.CreateWallControl.outsideCamera(be))
-                || (!dev.slopium.visibility.GpuSections.requested() && c.occludeCreateRendering && dev.slopium.visibility.CreateWallControl.hidden(be, c.createRenderAnyBlock)))) {
+        // Sodium's ordinary BE pass never consumes the GPU terrain/instance mask.
+        if (c.enabled && c.cameraCulling && dev.slopium.client.Slopium.createAvailable()
+                && dev.slopium.visibility.BeltDraw.empty(be)) {
+            ci.cancel();
+            return;
+        }
+        // Reject out-of-range bounds before allocating visibility work for this pass.
+        if (c.enabled && c.limitBlockEntityRendering && be.getLevel() != null
+                && !SableGuard.protects(be.getLevel(), be.getBlockPos())) {
+            var renderer = net.minecraft.client.Minecraft.getInstance().getBlockEntityRenderDispatcher().getRenderer(be);
+            if (renderer != null && RenderBudget.outside(renderer.getRenderBoundingBox(be), x, y, z,
+                    RenderBudget.radius(c.blockEntityRenderDistance))) {
+                if (c.diagnostics) SlopiumStats.blockEntityDrawsSkipped++;
+                ci.cancel();
+                return;
+            }
+        }
+        // A stale centre ray alone cannot hide a moving arm or a long conveyor.
+        if (c.enabled && (c.hideAllCreateModels && dev.slopium.visibility.ProcessedBlocks.allows(be)
+                || (c.occludeCreateRendering
+                    ? Boolean.TRUE.equals(CreateWallControl.modelDecision(be, c.createRenderAnyBlock, c.cameraCulling))
+                    : c.cameraCulling && CreateWallControl.outsideCamera(be)))) {
             if (c.diagnostics) SlopiumStats.wallCreateDrawsSkipped++;
             ci.cancel(); return;
-        }
-        if (!c.enabled || !c.limitBlockEntityRendering || be.getLevel() == null) return;
-        if (SableGuard.protects(be.getLevel(), be.getBlockPos())) return;
-        var renderer = net.minecraft.client.Minecraft.getInstance().getBlockEntityRenderDispatcher().getRenderer(be);
-        if (renderer == null) return;
-        if (RenderBudget.outside(renderer.getRenderBoundingBox(be), x, y, z, RenderBudget.radius(c.blockEntityRenderDistance))) {
-            if (c.diagnostics) SlopiumStats.blockEntityDrawsSkipped++;
-            ci.cancel();
         }
     }
 }

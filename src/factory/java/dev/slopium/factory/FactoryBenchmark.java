@@ -1,0 +1,401 @@
+package dev.slopium.factory;
+
+import com.mojang.logging.LogUtils;
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import dev.engine_room.flywheel.api.backend.Backend;
+import dev.engine_room.flywheel.api.backend.BackendManager;
+import dev.engine_room.flywheel.api.visualization.VisualizationManager;
+import dev.engine_room.flywheel.impl.visualization.VisualManagerImpl;
+import jdk.jfr.Recording;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.common.NeoForge;
+
+import java.nio.file.*;
+import java.util.*;
+import static org.lwjgl.opengl.GL33C.*;
+
+/** Separate test mod. No linkage to Slopium in the control JVM. */
+@Mod(value = "slopium_factory", dist = Dist.CLIENT)
+public final class FactoryBenchmark {
+    private static final String MODE = System.getProperty("slopium.factoryMode");
+    private static final org.slf4j.Logger LOG = LogUtils.getLogger();
+    private static final BlockPos ORIGIN = new BlockPos(28, 69, 102); // absolute controller coordinates in factory04
+    private final long id = System.currentTimeMillis();
+    private final List<BlockPos> machines = new ArrayList<>();
+    private boolean started, building, measuring;
+    private volatile boolean placed;
+    private static boolean panelTest() { return MODE.equals("panels") || MODE.equals("near"); }
+    private boolean panelView;
+    private volatile Throwable failure;
+    private long warmup, start, last, firstTick;
+    private int phase;
+    private final List<Double> times = new ArrayList<>();
+    private Recording recording;
+    private boolean background;
+    private long tickStart, tickCost, renderStart, renderCost, lastProgress;
+    private int ticks;
+    private final int[] queries = new int[32];
+    private int issued, collected;
+    private boolean timing;
+    private double gpuSpan;
+    private FactoryLoad load;
+    private final Map<RenderLevelStageEvent.Stage,Long> stages = new LinkedHashMap<>();
+    private long previousStage;
+    private static final Map<Class<?>, long[]> draws = new IdentityHashMap<>();
+    private static boolean countDraws;
+    private static long drawStart;
+
+    public static void beginDraw() {
+        if (countDraws) drawStart = System.nanoTime();
+    }
+
+    public static void endDraw(Class<?> type) {
+        if (!countDraws) return;
+        long cost = System.nanoTime() - drawStart;
+        var stats = draws.computeIfAbsent(type, ignored -> new long[2]);
+        stats[0] += cost;
+        stats[1]++;
+    }
+
+    public FactoryBenchmark() {
+        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Pre e) -> tickStart = System.nanoTime());
+        NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Pre e) -> {
+            renderStart = System.nanoTime();
+            previousStage = renderStart;
+            if (!measuring) return;
+            // Timestamp pairs include stalls between submissions. Never wait for a result.
+            while (collected < issued) {
+                int slot = (collected % 16) * 2;
+                if (glGetQueryObjecti(queries[slot+1],GL_QUERY_RESULT_AVAILABLE)==0) break;
+                gpuSpan += (glGetQueryObjecti64(queries[slot+1],GL_QUERY_RESULT)
+                    - glGetQueryObjecti64(queries[slot],GL_QUERY_RESULT)) / 1e6;
+                collected++;
+            }
+            if (issued-collected < 16) {
+                glQueryCounter(queries[(issued%16)*2],GL_TIMESTAMP);
+                timing=true;
+            }
+        });
+        NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent e) -> {
+            if (!measuring) return;
+            long now = System.nanoTime();
+            stages.merge(e.getStage(), now-previousStage, Long::sum);
+            previousStage = now;
+        });
+        NeoForge.EVENT_BUS.addListener(this::tick);
+        NeoForge.EVENT_BUS.addListener(this::frame);
+    }
+
+    private void tick(ClientTickEvent.Post event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (measuring) { tickCost += System.nanoTime()-tickStart; ticks++; }
+        if (!background && mc.getWindow() != null) {
+            org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
+            background = true;
+        }
+        mc.noRender = false;
+        mc.options.pauseOnLostFocus = false;
+        mc.setWindowActive(true);
+        if (System.nanoTime()-lastProgress > 15000000000L) {
+            LOG.info("FACTORY progress screen={} overlay={} placed={} phase={} ticks={}",
+                mc.screen,mc.getOverlay(),placed,phase,ticks);
+            lastProgress = System.nanoTime();
+        }
+        if (!started && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
+            started = true;
+            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE)
+                || ModList.get().isLoaded("slopium") == MODE.equals("baseline")) throw new AssertionError("Wrong profile");
+            if (!MODE.equals("baseline") && !MODE.equals("city") && !panelTest()) configure();
+            mc.options.pauseOnLostFocus = false;
+            mc.options.enableVsync().set(false);
+            mc.options.framerateLimit().set(260);
+            mc.options.renderDistance().set(10);
+            mc.options.simulationDistance().set(8);
+            mc.options.bobView().set(false);
+            mc.options.hideGui = true;
+            mc.options.graphicsMode().set(net.minecraft.client.GraphicsStatus.FANCY);
+            mc.options.particles().set(net.minecraft.client.ParticleStatus.ALL);
+            mc.createWorldOpenFlows().createFreshLevel("factory-" + id,
+                new LevelSettings("Factory " + id, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
+                    new GameRules(), WorldDataConfiguration.DEFAULT), new WorldOptions(42, false, false),
+                r -> r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions(), mc.screen);
+        }
+        if (!started || mc.level == null || mc.player == null || mc.screen != null) return;
+        if (!building) {
+            building = true;
+            var server = Objects.requireNonNull(mc.getSingleplayerServer());
+            server.execute(() -> {
+                try {
+                    var player = server.getPlayerList().getPlayers().getFirst();
+                    player.setGameMode(GameType.SPECTATOR);
+                    if (MODE.equals("near")) player.teleportTo(56,97,123.5);
+                    else player.teleportTo(48.5, 79, 123.5);
+                    player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                        net.minecraft.world.effect.MobEffects.NIGHT_VISION, 24000, 0, false, false));
+                    place(server.overworld());
+                    placed = true;
+                } catch (Throwable ex) { failure = ex; }
+            });
+        }
+        mc.player.setYRot(phase == 1 && !MODE.equals("city") && !panelTest() ? 90 : -90);
+        if (panelTest() && warmup != 0 && System.nanoTime()-warmup > 40_000_000_000L) panelView=true;
+        mc.player.setXRot(panelView && !MODE.equals("near") ? -56 : 10);
+        if (MODE.equals("near")) mc.player.setYRot(-90 + (float)(8*Math.sin(mc.player.tickCount*Math.PI/50)));
+    }
+
+    private static void configure() {
+        try {
+            Class<?> type = Class.forName("dev.slopium.client.SlopiumConfig");
+            Object config = type.getMethod("get").invoke(null);
+            Object defaults = type.getConstructor().newInstance();
+            for (var field : type.getFields()) if (!java.lang.reflect.Modifier.isStatic(field.getModifiers()))
+                field.set(config, field.get(defaults));
+            if (MODE.equals("walls")) {
+                for (String field : List.of("cameraCulling","occludeCreateRendering","occludeFlywheel",
+                        "occludeCreateAnimations","occludeParticles")) type.getField(field).setBoolean(config,true);
+            }
+            if (MODE.equals("tuned") || MODE.equals("telemetry")) type.getMethod("applyFactoryProfile").invoke(config);
+            Class.forName("dev.slopium.client.Slopium").getMethod("refreshOptions").invoke(null);
+        } catch (ReflectiveOperationException ex) { throw new AssertionError("Could not configure Slopium", ex); }
+    }
+
+    private void place(ServerLevel level) throws Exception {
+        Path input = Path.of(System.getProperty("slopium.factoryFile"));
+        String hash = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(input)));
+        if (!hash.equals("33d457d9de5fb48dac074e93935204427488b4d7c136016029119390117ae8c9"))
+            throw new IllegalArgumentException("Expected factory04_final_nosmoke.nbt");
+        CompoundTag file = NbtIo.readCompressed(input, NbtAccounter.create(128L << 20));
+        level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, level.getServer());
+        level.setDayTime(6000);
+        level.getGameRules().getRule(GameRules.RULE_DOFIRETICK).set(false, level.getServer());
+        var palette = new ArrayList<BlockState>();
+        var missing = new TreeSet<String>();
+        for (Tag tag : file.getList("palette", Tag.TAG_COMPOUND)) {
+            CompoundTag entry = (CompoundTag) tag;
+            String name = entry.getString("Name");
+            if (!BuiltInRegistries.BLOCK.containsKey(ResourceLocation.parse(name))) missing.add(name);
+            var state = NbtUtils.readBlockState(level.holderLookup(Registries.BLOCK), entry);
+            // Bypass redstone interlocks only in this throwaway world, leaving real shaft propagation to Create.
+            if (name.equals("create:clutch")) state = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:shaft"))
+                .defaultBlockState().setValue(BlockStateProperties.AXIS, state.getValue(BlockStateProperties.AXIS));
+            palette.add(state);
+        }
+        var blocks = file.getList("blocks", Tag.TAG_COMPOUND);
+        LOG.info("FACTORY placing {} blocks, unavailable palette entries {}", blocks.size(), missing);
+        for (int pass = 0; pass < 2; pass++) for (Tag tag : blocks) {
+            CompoundTag entry = (CompoundTag) tag;
+            var xyz = entry.getList("pos", Tag.TAG_INT);
+            BlockPos pos = ORIGIN.offset(xyz.getInt(0), xyz.getInt(1), xyz.getInt(2));
+            if (pass == 0) {
+                level.setBlock(pos, palette.get(entry.getInt("state")), 2 | 16 | 64);
+            } else if (entry.contains("nbt") && level.getBlockEntity(pos) != null) {
+                var be = level.getBlockEntity(pos);
+                var data = entry.getCompound("nbt");
+                if (be instanceof KineticBlockEntity) {
+                    machines.add(pos);
+                    data.remove("Source");
+                    data.remove("Network");
+                    data.remove("Speed");
+                    data.putBoolean("NeedsSpeedUpdate", true);
+                }
+                be.loadWithComponents(data, level.registryAccess());
+                be.setChanged();
+            }
+        }
+        // The schematic has gauges but no incoming paths. Add a separate stress wall in this test only.
+        if (panelTest()) {
+            var template = new BlockPos(46,79,112);
+            var state = level.getBlockState(template).rotate(net.minecraft.world.level.block.Rotation.CLOCKWISE_180);
+            var data = level.getBlockEntity(template).saveWithoutMetadata(level.registryAccess());
+            if (!data.contains("top_left")) throw new AssertionError("Expected top-left gauge");
+            for (int y=96; y<102; y++) for (int z=114; z<132; z++) {
+                var pos = new BlockPos(61,y,z);
+                level.setBlock(pos.east(), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 2);
+                level.setBlock(pos, state, 2);
+                var tag = data.copy();
+                tag.putBoolean("Restocker",false);
+                var links = new ListTag();
+                for (int i=1;i<=6;i++) {
+                    var from = new CompoundTag();
+                    from.putIntArray("pos",new int[]{61,y,114+(z-114+i*2)%18});
+                    from.putString("slot","top_left");
+                    var link = new CompoundTag();
+                    link.put("position",from);
+                    link.putInt("amount",1);
+                    link.putInt("arrow_bending",0);
+                    links.add(link);
+                }
+                tag.getCompound("top_left").put("TargetedBy",links);
+                var gauge = level.getBlockEntity(pos);
+                gauge.loadWithComponents(tag,level.registryAccess());
+                gauge.setChanged();
+            }
+        }
+        // The isolated 25th conveyor has no connections and no source in the original file.
+        level.setBlock(ORIGIN.offset(9,11,40), BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:creative_motor"))
+            .defaultBlockState().setValue(BlockStateProperties.FACING, net.minecraft.core.Direction.DOWN), 3);
+        LOG.info("FACTORY placed {} kinetics", machines.size());
+    }
+
+    private void frame(RenderFrameEvent.Post event) {
+        if (timing) {
+            glQueryCounter(queries[(issued%16)*2+1],GL_TIMESTAMP);
+            issued++;
+            timing=false;
+        }
+        if (failure != null) throw new AssertionError("Factory placement failed", failure);
+        if (System.currentTimeMillis() - id > 450000) throw new AssertionError("Factory timeout");
+        Minecraft mc = Minecraft.getInstance();
+        if (!placed || mc.player == null || mc.level == null || mc.screen != null || mc.getOverlay() != null) return;
+        try {
+            long now = System.nanoTime();
+            if (warmup == 0) warmup = now;
+            if (!measuring) {
+                if (now - warmup < (phase == 0 ? 55L : 6L) * 1_000_000_000L) return;
+                inspect(mc);
+                if (MODE.equals("telemetry") || (MODE.equals("near") && phase == 0)) {
+                    var dispatcher=net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher();
+                    String action=switch(phase){case 0 -> "start";case 1 -> "mark";default -> "stop";};
+                    if(dispatcher.execute("slopium telemetry "+action,
+                            net.neoforged.neoforge.client.ClientCommandHandler.getSource())!=1)
+                        throw new AssertionError("Telemetry failed: "+action);
+                }
+                if (Boolean.getBoolean("slopium.factoryJfr") && phase == 2) {
+                    recording = new Recording();
+                    recording.enable("jdk.ExecutionSample").withPeriod(java.time.Duration.ofMillis(4));
+                    recording.enable("jdk.NativeMethodSample").withPeriod(java.time.Duration.ofMillis(10));
+                    recording.enable("jdk.GCPhasePause");
+                    recording.enable("jdk.CPULoad").withPeriod(java.time.Duration.ofSeconds(1));
+                    recording.start();
+                }
+                times.clear();
+                stages.clear();
+                draws.clear();
+                countDraws = Boolean.getBoolean("slopium.factoryBreakdown");
+                ticks = 0;
+                glGenQueries(queries);
+                issued = collected = 0;
+                gpuSpan = 0;
+                tickCost = renderCost = 0;
+                if (Boolean.getBoolean("slopium.factoryLoad")) {
+                    load = new FactoryLoad();
+                    load.sample(System.nanoTime(),0,0,0,0,stages);
+                }
+                firstTick = mc.level.getGameTime();
+                start = last = System.nanoTime();
+                measuring = true;
+                return;
+            }
+            times.add((now - last) * 1e-6);
+            renderCost += now-renderStart;
+            if (load != null) load.sample(now,times.size(),tickCost,renderCost,gpuSpan,stages);
+            last = now;
+            long seconds = 10;
+            if (phase == 2) {
+                if (Boolean.getBoolean("slopium.factorySustained")) seconds = 120;
+                else if (Boolean.getBoolean("slopium.factoryLong")) seconds = 60;
+            }
+            if (now - start < seconds * 1_000_000_000L) return;
+            var sorted = times.stream().mapToDouble(Double::doubleValue).sorted().toArray();
+            int[] perSecond = new int[(int)seconds];
+            double elapsed = 0;
+            for (double ms : times) {
+                elapsed += ms;
+                int second = (int)(elapsed/1000);
+                if (second < perSecond.length) perSecond[second]++;
+            }
+            LOG.info("FACTORY completed frames per second={}", Arrays.toString(perSecond));
+            LOG.info("FACTORY {} {} phase={} frames={} fps={} p50={} p95={} p99={} worldTicks={} particles={} camera={}",
+                id, MODE, phase, sorted.length, sorted.length * 1e9 / (now - start), sorted[sorted.length / 2],
+                sorted[(int)(sorted.length * .95)], sorted[(int)(sorted.length * .99)],
+                mc.level.getGameTime() - firstTick, mc.particleEngine.countParticles(), mc.gameRenderer.getMainCamera().getPosition());
+            Path output = mc.gameDirectory.toPath().resolve("factory-" + id + "-" + phase);
+            glDeleteQueries(queries);
+            countDraws = false;
+            draws.entrySet().stream().sorted(Comparator.comparingLong(e -> -e.getValue()[0])).limit(12)
+                .forEach(e -> LOG.info("FACTORY draw={} msPerFrame={} callsPerFrame={}", e.getKey().getSimpleName(),
+                    e.getValue()[0]/1e6/sorted.length, (double)e.getValue()[1]/sorted.length));
+            stages.forEach((stage, cost) -> LOG.info("FACTORY stage={} meanMs={}", stage, cost/1e6/sorted.length));
+            LOG.info("FACTORY GPU timestamp spanMs={} samples={} vsync={} resolution={}x{}",
+                gpuSpan/Math.max(1,collected),collected,mc.options.enableVsync().get(),
+                mc.getMainRenderTarget().width,mc.getMainRenderTarget().height);
+            if (panelTest())
+                LOG.info("FACTORY panel paths skipped total={}", Class.forName("dev.slopium.client.SlopiumStats").getField("factoryPathsSkipped").getLong(null));
+            LOG.info("FACTORY phase={} ticks={} tickMs={} renderMs={} otherMsPerFrame={} within16ms67={}%",
+                phase,ticks,tickCost/1e6/Math.max(1,ticks),renderCost/1e6/sorted.length,
+                (now-start-tickCost-renderCost)/1e6/sorted.length,
+                Arrays.stream(sorted).filter(t -> t <= 1000.0/60).count()*100.0/sorted.length);
+            Files.writeString(Path.of(output + ".json"), new com.google.gson.Gson().toJson(times));
+            if (recording != null) {
+                recording.stop();
+                recording.dump(Path.of(output + ".jfr"));
+                recording.close();
+                recording = null;
+            }
+            try (var shot = Screenshot.takeScreenshot(mc.getMainRenderTarget())) { shot.writeToFile(Path.of(output + ".png")); }
+            measuring = false;
+            warmup = 0;
+            if (MODE.equals("near") && phase == 2)
+                net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher().execute("slopium telemetry stop",
+                    net.neoforged.neoforge.client.ClientCommandHandler.getSource());
+            if (++phase == 3) mc.stop();
+            else if (MODE.equals("city") || panelTest()) {
+                var dispatcher = net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher();
+                String action = phase == 1 ? "city" : "restore";
+                if (dispatcher.execute("slopium factory " + action, net.neoforged.neoforge.client.ClientCommandHandler.getSource()) != 1)
+                    throw new AssertionError(action);
+            }
+        } catch (Exception ex) { throw new AssertionError("Factory trial failed", ex); }
+    }
+
+    private void inspect(Minecraft mc) throws Exception {
+        var running = new TreeMap<String,Integer>();
+        for (var pos : machines) if (mc.level.getBlockEntity(pos) instanceof KineticBlockEntity be && be.getSpeed() != 0)
+            running.merge(BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock()).toString(), 1, Integer::sum);
+        var manager = VisualizationManager.getOrThrow(mc.level);
+        var storage = ((VisualManagerImpl<?,?>)manager.blockEntities()).getStorage();
+        LOG.info("FACTORY backend={} visuals={} particles={} running={}", Backend.REGISTRY.getId(BackendManager.currentBackend()),
+            storage.getAllVisuals().size(), mc.particleEngine.countParticles(), running);
+        if (panelTest()) {
+            int links = 0;
+            for (int y=96;y<102;y++) for (int z=114;z<132;z++) {
+                if (mc.level.getBlockEntity(new BlockPos(61,y,z)) instanceof com.simibubi.create.content.logistics.factoryBoard.FactoryPanelBlockEntity board)
+                    for (var panel : board.panels.values()) if (panel.isActive()) links += panel.targetedBy.size();
+            }
+            LOG.info("FACTORY panel active links={}",links);
+            if (links != 648 || !panelView) throw new AssertionError("Incomplete panel wall");
+        }
+        if (running.getOrDefault("create:mechanical_drill",0) != 196 || running.getOrDefault("create:belt",0) != 1415
+            || running.getOrDefault("create:chain_conveyor",0) != 25 || running.getOrDefault("create:shaft",0) < 153
+            // Panel benchmark checks all 648 paths and the running machines above. Looking
+            // upward changes the visible Flywheel population relative to the factory view.
+            || storage.getAllVisuals().size() < (panelTest() ? 1000 : 3000)) throw new AssertionError("Incomplete running factory");
+        if (!MODE.equals("baseline")) {
+            var config = Class.forName("dev.slopium.client.SlopiumConfig").getMethod("get").invoke(null);
+            var terrain = Class.forName("dev.slopium.terrain.TerrainBackend").getMethod("status").invoke(null);
+            LOG.info("FACTORY terrain={} config={}", terrain, new com.google.gson.Gson().toJson(config));
+            if (!config.getClass().getField("frameGenerationMode").get(config).toString().equals("OFF"))
+                throw new AssertionError("Frame generation on");
+        }
+    }
+}

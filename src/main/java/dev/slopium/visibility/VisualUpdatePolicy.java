@@ -21,7 +21,9 @@ public final class VisualUpdatePolicy {
         double radius=c.createVisualDistance+4.0;
         double distance=be.getBlockPos().distToCenterSqr(context.camera().getPosition());int interval=1;
         if(distance>radius*radius)interval=c.createVisualInterval;
-        return interval<=1||Math.floorMod(Slopium.frame()+be.getBlockPos().asLong(),interval)==0||skipped(c);
+        // Packed BlockPos has Y in its low 12 bits. Modulo 4 would wake the whole
+        // conveyor floor at once. hashCode mixes X, Y and Z without allocation.
+        return interval<=1||Math.floorMod(Slopium.frame()+be.getBlockPos().hashCode(),interval)==0||skipped(c);
     }
     private static boolean skipped(SlopiumConfig c){if(c.diagnostics)SlopiumStats.CREATE_VISUALS_SKIPPED.increment();return false;}
 }

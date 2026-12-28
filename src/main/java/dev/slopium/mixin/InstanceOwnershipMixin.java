@@ -13,4 +13,12 @@ public abstract class InstanceOwnershipMixin implements InstanceOwnership {
     public void slopium$owner(OwnedInstances owner) { slopium$owner=owner; }
     public boolean slopium$hidden() { return slopium$hidden; }
     public void slopium$hidden(boolean hidden) { slopium$hidden=hidden; }
+    @org.spongepowered.asm.mixin.injection.Inject(method="setDeleted",at=@org.spongepowered.asm.mixin.injection.At("RETURN"))
+    private void slopium$deleted(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        var owner=slopium$owner;
+        if(owner==null)return;
+        owner.release((dev.engine_room.flywheel.api.instance.InstanceHandle)(Object)this);
+        slopium$owner=null;
+        slopium$hidden=false;
+    }
 }

@@ -9,6 +9,15 @@ base.archivesName = 'slopium-neoforge-1.21.1'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 sourceSets {
+    test {
+        // CameraCells tests use Minecraft's actual AABB, without starting the client.
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.compileClasspath
+    }
+    factory {
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath - sourceSets.main.output
+    }
     smoke {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
@@ -24,17 +33,38 @@ repositories { mavenCentral() }
 
 def smokeProfile = providers.gradleProperty('smokeProfile').getOrElse('full')
 def smokeDir = file("run/smoke-${smokeProfile}")
+def factoryMode = providers.gradleProperty('factoryMode').getOrElse('baseline')
+if (!(factoryMode in ['baseline','default','walls','tuned','telemetry','city','panels','near'])) throw new GradleException('Unknown factoryMode')
+def factoryDir = file("run/smoke-factory-${factoryMode}")
 
 neoForge {
     version = neo_version
     mods {
         slopium { sourceSet sourceSets.main }
         slopium_smoke { sourceSet sourceSets.smoke }
+        slopium_factory { sourceSet sourceSets.factory }
     }
     runs {
         client { client(); loadedMods = [mods.slopium] }
+        factoryClient {
+            client()
+            sourceSet = sourceSets.factory
+            loadedMods = [mods.slopium_factory]
+            gameDirectory = factoryDir
+            jvmArgument '-Xmx6G'
+            jvmArgument '-Xss4m'
+            jvmArgument "-Dslopium.factoryMode=${factoryMode}"
+            jvmArgument "-Dslopium.factoryFile=${providers.gradleProperty('factoryFile').getOrElse('')}"
+            if (project.hasProperty('factoryJfr')) jvmArgument '-Dslopium.factoryJfr=true'
+            if (project.hasProperty('factoryLong')) jvmArgument '-Dslopium.factoryLong=true'
+            if (project.hasProperty('factorySustained')) jvmArgument '-Dslopium.factorySustained=true'
+            if (project.hasProperty('factoryBreakdown')) jvmArgument '-Dslopium.factoryBreakdown=true'
+            if (project.hasProperty('factoryLoad')) jvmArgument '-Dslopium.factoryLoad=true'
+            programArguments.addAll('--width', '1280', '--height', '720')
+        }
         smokeClient {
             client()
+            loadedMods = [mods.slopium, mods.slopium_smoke]
             sourceSet = sourceSets.smoke
             gameDirectory = smokeDir
             jvmArgument '-Xmx4G'
@@ -106,7 +136,7 @@ if (project.hasProperty('withReferenceMods')) {
             } else {
                 if (project.hasProperty('analysisSmoke')) include 'spark-*.jar'
                 include 'sodium-neoforge-*.jar', 'reeses-sodium-options-*.jar'
-                if (smokeProfile == 'legacy' || smokeProfile == 'plain') {
+                if (smokeProfile in ['legacy', 'legacy20', 'plain']) {
                     include 'create-1.21.1-*.jar', 'sodiumdynamiclights-*.jar'
                     include 'create-dyn-light-forge-1.21.1-2.0.1.jar'
                 }
@@ -119,11 +149,71 @@ if (project.hasProperty('withReferenceMods')) {
             if (!options.exists()) options.text = 'lang:ru_ru\nguiScale:2\n'
         }
     }
-    tasks.named('runSmokeClient') { dependsOn smokeMods }
+    tasks.named('runSmokeClient') {
+        dependsOn smokeMods
+        doFirst {
+            def copyTask = smokeMods.get()
+            def actual = fileTree(copyTask.destinationDir).matching { include '**/*.jar' }.files*.name.sort()
+            if (actual != copyTask.source.files*.name.sort()) throw new GradleException("Unexpected smoke JAR set: $actual")
+            logger.lifecycle("Smoke mods checked: $actual")
+        }
+    }
 }
 
 tasks.named('compileJava') { dependsOn extractCompat }
 tasks.named('compileSmokeJava') { dependsOn extractCompat }
+tasks.named('compileFactoryJava') { dependsOn extractCompat }
+// Use the actual release JAR, or omit Slopium entirely for the control run.
+def factoryMods = tasks.register('prepareFactoryMods', Copy) {
+    from('reference/mods') {
+        include '*.jar'
+        exclude 'create-dyn-light-forge-1.21.1-2.0.1.jar'
+    }
+    if (factoryMode != 'baseline') from(tasks.named('jar'))
+    into new File(factoryDir, 'mods')
+}
+tasks.named('runFactoryClient') {
+    dependsOn factoryMods
+    def startedAt
+    doFirst {
+        def copyTask = factoryMods.get()
+        def actual = fileTree(copyTask.destinationDir).matching { include '**/*.jar' }.files*.name.sort()
+        if (actual != copyTask.source.files*.name.sort()) throw new GradleException("Unexpected factory JAR set: $actual")
+        logger.lifecycle("Factory mods checked: ${actual.size()} JARs, mode $factoryMode")
+        if (!file(providers.gradleProperty('factoryFile').getOrElse('.')).isFile())
+            throw new GradleException('Supply -PfactoryFile=<absolute path to factory04_final_nosmoke.nbt>')
+        def dh = new File(factoryDir, 'config/DistantHorizons.toml')
+        def options = new File(factoryDir, 'options.txt')
+        if (!options.exists()) options.text = 'onboardAccessibility:false\n'
+        dh.parentFile.mkdirs()
+        dh.text = dh.exists() ? dh.text.replace('enableAutoUpdater = true','enableAutoUpdater = false') :
+            '[client.advanced.autoUpdater]\nenableAutoUpdater = false\n'
+        def fml = new File(factoryDir, 'config/fml.toml')
+        fml.text = fml.exists() ? fml.text.replace('maxThreads = -1','maxThreads = 1') : 'maxThreads = 1\n'
+        startedAt = System.currentTimeMillis()
+    }
+    doLast {
+        def shots = factoryDir.listFiles().findAll { it.name ==~ /factory-\d+-[012]\.png/ && it.lastModified() >= startedAt }
+        if (shots.size() != 3) throw new GradleException('Incomplete factory benchmark')
+        if (factoryMode == 'telemetry') {
+            def reports = fileTree(new File(factoryDir, 'slopium-reports')).matching {
+                include 'telemetry-*.zip'
+            }.files.findAll { it.lastModified() >= startedAt }
+            if (reports.size() != 1) throw new GradleException("Expected one new telemetry ZIP")
+            new java.util.zip.ZipFile(reports.first()).withCloseable { archive ->
+                def summary = new groovy.json.JsonSlurper().parse(archive.getInputStream(archive.getEntry('summary.json')))
+                if (summary.reason != 'command' || summary.gameFrames < 1 || summary.droppedRows != 0)
+                    throw new GradleException('Invalid telemetry summary')
+                def types = [] as Set
+                archive.getInputStream(archive.getEntry('timeline.tsv')).eachLine('UTF-8') { line ->
+                    types.add(line.split('\t', 2)[0])
+                }
+                if (!types.containsAll(['frame','gpu','settings','cpu','mark','scene']))
+                    throw new GradleException("Incomplete telemetry events: $types")
+            }
+        }
+    }
+}
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 tasks.named('processResources') {
     from('build/native/Release') { include 'slopium_fsr.dll'; into 'native/windows-x64' }
@@ -146,7 +236,7 @@ def nativeFsr = tasks.register('buildNativeFsr', Exec) {
 }
 tasks.named('processResources') { dependsOn nativeFsr }
 tasks.named('jar') {
-    archiveVersion = 'beta-19'
+    archiveVersion = 'beta-24'
     from('LICENSE') { rename { 'LICENSE-slopium' } }
     from('licenses') { into 'licenses' }
     from('src/main/java/dev/slopium/framegen/reference') { into 'sources/dev/slopium/framegen/reference' }
@@ -155,9 +245,11 @@ tasks.named('jar') {
 
 java.withSourcesJar()
 tasks.named('sourcesJar') {
-    archiveVersion = 'beta-19'
+    archiveVersion = 'beta-24'
     from('LICENSE'); from('README.md'); from('THIRD_PARTY_NOTICES.md')
     from('docs/BETA19_TESTS.ru.md') { into 'docs' }
+    from('docs/BETA20_TESTS.ru.md') { into 'docs' }
+    from('src/factory') { into 'src/factory' }
     from('licenses') { into 'licenses' }
     from('native') { into 'native' }
     from('build.gradle'); from('settings.gradle'); from('gradle.properties')

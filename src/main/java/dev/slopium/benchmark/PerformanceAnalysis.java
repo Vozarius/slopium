@@ -94,7 +94,8 @@ public final class PerformanceAnalysis {
     private void apply(JsonObject settings){
         var before=snapshot();if(before.equals(settings))return;
         var changes=AnalysisChanges.between(before,settings);restore(settings);
-        if(changes.terrain()&&Slopium.loaded("sodiumdynamiclights"))terrainReloads++;
+        if(changes.terrain() && Minecraft.getInstance().level!=null &&
+            (Slopium.loaded("sodiumdynamiclights") || dev.slopium.terrain.TerrainBackend.preferenceChanged()))terrainReloads++;
         Slopium.refreshOptions(changes.terrain(),changes.frameGeneration(),changes.blockFilter());
     }
     private void resetStage(){
@@ -172,7 +173,8 @@ public final class PerformanceAnalysis {
         if(metrics.p95Ms()>metrics.p50Ms()*2)warnings.add("Large frame-time spread");
         if(!t.settings().get("frameGenerationMode").getAsString().equals("OFF")&&metrics.generatedFrames()==0)warnings.add("Frame generation produced no synthetic output; inspect backend status");
         rows.add(new Row(index,t.id(),t.category(),t.control(),snapshot(),changes(BenchmarkPlan.reference(original),snapshot()),metrics,chunkChanges,
-            chunkChanges==0&&metrics.sourceFrames()>=30&&metrics.withinRunDriftPercent()<=15&&quality.gcMillis()<=metrics.seconds()*100,warnings,dev.slopium.visibility.GpuSections.status(),FrameGeneration.status()+" | "+dev.slopium.framegen.AsyncPresenter.status(),quality));
+            chunkChanges==0&&metrics.sourceFrames()>=30&&metrics.withinRunDriftPercent()<=15&&quality.gcMillis()<=metrics.seconds()*100,warnings,
+            dev.slopium.terrain.TerrainBackend.status()+" | "+dev.slopium.visibility.GpuSections.status(),FrameGeneration.status()+" | "+dev.slopium.framegen.AsyncPresenter.status(),quality));
         write("in progress");next();
     }
     private void finish(String reason){
@@ -197,7 +199,7 @@ public final class PerformanceAnalysis {
         var copy=List.copyOf(rows);var root=new JsonObject();root.addProperty("schema",3);root.addProperty("state",state);
         root.addProperty("plannedTrials",trials.size());root.addProperty("warmupSeconds",warmup/1e9);root.addProperty("measurementSeconds",measurement/1e9);
         root.add("originalSettings",original);root.add("referenceSettings",BenchmarkPlan.reference(original));root.add("environment",environment);
-        root.addProperty("method","A-B-B-A: two adjacent variant measurements bracketed by immediate controls; no skipping invalid controls. Frame times measured without an analyzer-started Spark recording; existing server/background samplers are not controlled. Optional separate 10 ms Java Spark diagnostics, all threads, no uploads. Foreground behavior forced during entire run. Only light-source changes rebuild terrain.");
+        root.addProperty("method","A-B-B-A: two adjacent variant measurements bracketed by immediate controls; no skipping invalid controls. Frame times measured without an analyzer-started Spark recording; existing server/background samplers are not controlled. Optional separate 10 ms Java Spark diagnostics, all threads, no uploads. Foreground behavior forced during entire run. Light-source and terrain backend changes can rebuild terrain.");
         root.addProperty("terrainReloads",terrainReloads);root.addProperty("sparkRequested",sparkRequested);root.addProperty("sparkAdapter",SparkProfiler.status());
         root.add("sparkProfiles",JSON.toJsonTree(profileExports()));
         WRITER.execute(()->{

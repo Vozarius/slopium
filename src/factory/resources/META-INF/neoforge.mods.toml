@@ -1,0 +1,10 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+[[mods]]
+modId="slopium_factory"
+version="1"
+displayName="Factory benchmark (development only)"
+
+[[mixins]]
+config="slopium_factory.mixins.json"

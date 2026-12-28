@@ -20,16 +20,18 @@ public final class CreateDistanceControl {
         var gate = tracked.slopium$tickGate();
         var pos = be.getBlockPos();
         double radius = RenderBudget.radius(c.createTickDistance) + 4.0;
+        double distanceSq = pos.distToCenterSqr(client.gameRenderer.getMainCamera().getPosition());
         if (level != client.level || client.player == null || client.isPaused() || client.screen != null
                 || ((SmartBlockEntity) be).isVirtual() || !((CreateState) be).slopium$initialized()
-                || pos.distToCenterSqr(client.gameRenderer.getMainCamera().getPosition()) <= radius * radius
+                || distanceSq <= radius * radius
                 || pos.distToCenterSqr(client.player.position()) <= 64.0
                 || (client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getBlockPos().equals(pos))
                 || SableGuard.protects(level, pos)) {
             gate.resetHidden();
             return false;
         }
-        boolean skip = gate.skip(level.getGameTime(), true, c.hiddenGraceTicks, c.createTickInterval, pos.hashCode());
+        int interval = c.cityCadence ? TickGate.cityInterval(distanceSq, c.createTickInterval) : c.createTickInterval;
+        boolean skip = gate.skip(level.getGameTime(), true, c.hiddenGraceTicks, interval, pos.hashCode());
         if (skip && c.diagnostics) SlopiumStats.distanceCreateTicksSkipped++;
         return skip;
     }

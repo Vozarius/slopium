@@ -4,6 +4,20 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TickGateTest {
+    @Test void cityBandsRespectConfiguredMaximumAndSpreadWork() {
+        assertEquals(3, TickGate.cityInterval(575, 10));
+        assertEquals(6, TickGate.cityInterval(576, 10));
+        assertEquals(6, TickGate.cityInterval(2303, 10));
+        assertEquals(10, TickGate.cityInterval(2304, 10));
+        assertEquals(2, TickGate.cityInterval(600, 2));
+        for (int period : new int[]{3,6,10}) {
+            int due = 0;
+            for (int phase = 0; phase < 60; phase++)
+                if (!new TickGate().skip(50, true, 0, period, phase)) due++;
+            assertEquals(60 / period, due);
+        }
+    }
+
     @Test void resetHiddenRestartsGraceAndPreservesPacketWake() {
         var gate = new TickGate();
         gate.skip(0, true, 20, 4, 0);

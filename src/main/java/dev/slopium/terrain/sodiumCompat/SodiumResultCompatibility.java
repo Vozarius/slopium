@@ -85,7 +85,6 @@ public class SodiumResultCompatibility {
         int offset = 0;
 
         long outPtr = MemoryUtil.memAddress(output.getDirectBuffer());
-        //NOTE: mutates the input translucent geometry
 
         var cameraPos = dev.slopium.terrain.TerrainBackend.camera;
 
@@ -128,12 +127,8 @@ public class SodiumResultCompatibility {
                     float cx = 0;
                     float cy = 0;
                     float cz = 0;
-                    //Update the meta bits of the model format
                     for (int j = 0; j < part.vertexCount(); j++) {
                         long base = src + (long) j * formatSize;
-                        byte flags = (byte) 0b100;//Mipping, No alpha cut
-                        MemoryUtil.memPutByte(base + 6L, flags);//Note: the 6 here is the offset into the vertex format
-
                         float x = decodePosition(MemoryUtil.memGetShort(base));
                         float y = decodePosition(MemoryUtil.memGetShort(base + 2));
                         float z = decodePosition(MemoryUtil.memGetShort(base + 4));
@@ -203,12 +198,8 @@ public class SodiumResultCompatibility {
                     long dst = outPtr + offset * 4L * formatSize;
                     MemoryUtil.memCopy(src, dst, (long) part.vertexCount() * formatSize);
 
-                    //Update the meta bits of the model format
                     for (int j = 0; j < part.vertexCount(); j++) {
                         long base = dst+ (long) j * formatSize;
-                        byte flags = (byte) 0b100;//Mipping, No alpha cut
-                        MemoryUtil.memPutByte(base + 6L, flags);//Note: the 6 here is the offset into the vertex format
-
                         updateSectionBounds(min, max, base);
                     }
 
@@ -222,18 +213,8 @@ public class SodiumResultCompatibility {
                     long dst = outPtr + offset * 4L * formatSize;
                     MemoryUtil.memCopy(src, dst, (long) part.vertexCount() * formatSize);
 
-                    //Update the meta bits of the model format
                     for (int j = 0; j < part.vertexCount(); j++) {
                         long base = dst + (long) j * formatSize;
-                        short sflags = MemoryUtil.memGetByte(base + 6L);
-                        short mipbits = (short) ((sflags&(3<<1))>>1);
-                        //mipping, remap 0.5 cut to 0.1 when iris is loaded
-                        if (false) {
-                            mipbits = 0b01;
-                        }
-                        byte flags = (byte) (((sflags&1)<<2) | mipbits);
-                        MemoryUtil.memPutByte(base + 6L, flags);//Note: the 6 here is the offset into the vertex format
-
                         updateSectionBounds(min, max, base);
                     }
 

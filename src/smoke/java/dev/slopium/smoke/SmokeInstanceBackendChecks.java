@@ -69,6 +69,11 @@ final class SmokeInstanceBackendChecks {
         var b=new dev.slopium.visibility.OwnedInstances(null);
         var type=com.simibubi.create.foundation.render.AllInstanceTypes.ROTATING;
         var first=a.wrap(context).instancerProvider().instancer(type,model,1);
+        for(int i=0;i<256;i++){
+            var retired=first.createInstance();
+            retired.delete();
+            if(a.owns(retired))throw new AssertionError("Deleted handle still owns visible visual");
+        }
         var second=b.wrap(context).createEmbedding(net.minecraft.core.Vec3i.ZERO).instancerProvider().instancer(type,model,2);
         var moved=first.createInstance();var authoredHidden=first.createInstance();authoredHidden.setVisible(false);
         var av=new InstanceVisibility();var bv=new InstanceVisibility();av.hide(a);bv.hide(b);

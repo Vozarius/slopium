@@ -18,10 +18,11 @@ public final class OwnedInstances implements VisualOcclusionState {
     public void slopium$setOccludedUntil(boolean value,long frame,long until){frozenUntil=until;frozen=value;}
     public boolean slopium$isOccluded(long frame){return frozen&&frame<=frozenUntil;}
     private static final Map<Visual,OwnedInstances> OWNERS=new ConcurrentHashMap<>();
-    private final Queue<Instance> added=new ConcurrentLinkedQueue<>();
-    private final Queue<Instance> hiddenAtCreation=new ConcurrentLinkedQueue<>();
+    // Animation-only owners never wrap a context. Visible owners may never receive hide(),
+    // so lifetime must follow the actual handles rather than an unbounded pending queue.
+    private Map<InstanceHandle,Instance> live;
+    private Queue<Instance> hiddenAtCreation;
     private volatile boolean hiding;
-    private final Set<Instance> live=Collections.newSetFromMap(new IdentityHashMap<>());
     public static int mode(){
         var c=dev.slopium.client.SlopiumConfig.get();
         if(!c.enabled)return 0;
@@ -35,20 +36,30 @@ public final class OwnedInstances implements VisualOcclusionState {
     }
     public static OwnedInstances get(Visual visual){return visual instanceof VisualOwnerAccess direct?direct.slopium$owner():OWNERS.get(visual);}
     public static void remove(Visual visual){if(visual instanceof VisualOwnerAccess direct)direct.slopium$owner(null);else OWNERS.remove(visual);}
-    public void hiding(boolean value){hiding=value;}
+    public void hiding(boolean value){
+        if(value && hiddenAtCreation==null)hiddenAtCreation=new ConcurrentLinkedQueue<>();
+        hiding=value;
+    }
+    public void release(InstanceHandle handle) {
+        if(live!=null)live.remove(handle);
+    }
     public boolean owns(Instance instance) {
         return !(instance.handle() instanceof InstanceOwnership tag) || tag.slopium$owner()==this;
     }
-    public void drainHidden(Consumer<Instance> action){Instance next;while((next=hiddenAtCreation.poll())!=null)if(owns(next))action.accept(next);}
+    public void drainHidden(Consumer<Instance> action){
+        if(hiddenAtCreation==null)return;
+        Instance next;while((next=hiddenAtCreation.poll())!=null)if(owns(next))action.accept(next);
+    }
     private <I extends Instance> I track(I instance){
         if(instance.handle() instanceof InstanceOwnership tag) {
             var old=tag.slopium$owner();
             if(old!=this) {
+                if(old!=null)old.release(instance.handle());
                 if(tag.slopium$hidden()) { instance.setVisible(true);tag.slopium$hidden(false); }
                 tag.slopium$owner(this);
             }
         }
-        added.add(instance);
+        live.put(instance.handle(),instance);
         if(hiding&&InstanceVisibility.isVisible(instance)){
             instance.setVisible(false);
             if(instance.handle() instanceof InstanceOwnership tag)tag.slopium$hidden(true);
@@ -57,15 +68,18 @@ public final class OwnedInstances implements VisualOcclusionState {
         return instance;
     }
     public void forEach(Consumer<Instance> action){
-        Instance next;while((next=added.poll())!=null)live.add(next);
-        var it=live.iterator();while(it.hasNext()){
+        if(live==null)return;
+        var it=live.values().iterator();while(it.hasNext()){
             Instance instance=it.next();
             if(!owns(instance)){it.remove();continue;}
             if(instance.handle() instanceof dev.engine_room.flywheel.backend.engine.InstanceHandleImpl<?> h&&h.index<0){it.remove();continue;}
             action.accept(instance);
         }
     }
-    public VisualizationContext wrap(VisualizationContext delegate){return new Context(delegate);}
+    public VisualizationContext wrap(VisualizationContext delegate){
+        if(live==null)live=new ConcurrentHashMap<>(4);
+        return new Context(delegate);
+    }
     private class Context implements VisualizationContext {
         final VisualizationContext delegate;
         private final InstancerProvider provider=new InstancerProvider(){

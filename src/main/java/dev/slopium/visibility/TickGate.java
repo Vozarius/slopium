@@ -12,6 +12,11 @@ public final class TickGate {
         wakeUntil = tick + grace;
     }
 
+    public static int cityInterval(double distanceSq, int maximum) {
+        return distanceSq < 24 * 24 ? Math.min(3, maximum)
+            : distanceSq < 48 * 48 ? Math.min(6, maximum) : maximum;
+    }
+
     public boolean skip(long tick, boolean eligibleAndHidden, int grace, int interval, int phase) {
         if (!eligibleAndHidden || tick < wakeUntil) {
             hiddenSince = Long.MIN_VALUE;

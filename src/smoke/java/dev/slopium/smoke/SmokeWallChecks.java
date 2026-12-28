@@ -12,11 +12,15 @@ import net.minecraft.world.phys.*;
 final class SmokeWallChecks {
     static final class TestLevel extends ClientLevel {
         BlockState wall;
+        boolean gap, secondBlock;
         boolean loaded;
         TestLevel() { super(null,null,null,null,0,0,null,null,false,0); }
         @Override public net.minecraft.client.renderer.DimensionSpecialEffects effects(){return new net.minecraft.client.renderer.DimensionSpecialEffects.OverworldEffects();}
         @Override public boolean hasChunkAt(BlockPos pos) { return loaded; }
-        @Override public BlockState getBlockState(BlockPos pos) { return pos.getX()==4 ? wall : Blocks.AIR.defaultBlockState(); }
+        @Override public BlockState getBlockState(BlockPos pos) {
+            if(secondBlock && pos.equals(new BlockPos(8,0,0)))return Blocks.STONE.defaultBlockState();
+            return pos.getX()==4 && !(gap && pos.getY()==1) ? wall : Blocks.AIR.defaultBlockState();
+        }
     }
     static void run() throws ReflectiveOperationException {
         var mc=Minecraft.getInstance(); var old=mc.level;

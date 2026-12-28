@@ -2,6 +2,10 @@
 package dev.slopium.terrain.sodiumCompat;
 /** Sodium 0.8 stores (vertex count, facing) pairs in physical buffer order. */
 public final class MeshSegments {
+    /** Sodium's low three bits are [cutoff:2, mip:1], NV uses [mip:1, cutoff:2]. */
+    public static byte flags(int material) {
+        return (byte)(((material & 1) << 2) | ((material >> 1) & 3));
+    }
     public record Range(int vertexStart,int vertexCount){}
     public static boolean supportsGeometryBytes(long bytes) {
         return bytes >= 0 && bytes <= 65535L * 64 && bytes % 64 == 0;

@@ -44,6 +44,8 @@ public final class SlopiumConfig {
     public volatile boolean createLight = true;
     public volatile boolean sableLight = true;
     public volatile boolean cullBreakingOverlays = true;
+    public volatile boolean limitBreakingOverlays = false;
+    public volatile boolean limitMeshWorkers = false;
     // Experimental: changing tick cadence can affect third-party client behaviours.
     public boolean throttleHiddenCreate = false;
     public int hiddenTickInterval = 4;
@@ -77,6 +79,7 @@ public final class SlopiumConfig {
     public volatile boolean disableTextureInterpolation = false;
 
     public volatile boolean cacheParticleLight = false;
+    public volatile boolean cullDistantBlockSounds = false;
     public volatile boolean particleRange = false;
     public int particleRenderDistance = 64;
     public volatile boolean factoryConnectionRange = false;
@@ -85,6 +88,8 @@ public final class SlopiumConfig {
     public int factoryBulbDistance = 32;
     public volatile boolean distanceCreateTicks = false;
     public int createTickDistance = 32;
+    public boolean cityCadence;
+    public boolean spatialCulling;
     public int createTickInterval = 4;
 
     public volatile boolean occludeParticles = false;
@@ -103,6 +108,67 @@ public final class SlopiumConfig {
     public volatile boolean freezeCreateAnimations = false;
     public volatile boolean hideAllCreateModels = false;
     public volatile boolean hideFactoryConnections = false;
+
+    /** Opt-in factory settings. Changes client tick cadence and particle density. */
+    public void applyFactoryProfile() {
+        enabled = true;
+        frameGenerationMode = dev.slopium.framegen.FrameGenerationMode.OFF;
+        disableBlockEntityRendering = disableFlywheelRendering = disableParticles = false;
+        freezeCreateAnimations = hideAllCreateModels = false;
+        cameraCulling = occludeCreateRendering = occludeFlywheel = true;
+        createRenderAnyBlock = flywheelAnyBlock = false;
+        throttleCreateVisuals = true;
+        createVisualDistance = 16;
+        createVisualInterval = 4;
+        distanceCreateTicks = true;
+        freezeCreateClientTicks = throttleHiddenCreate = occludeCreateTicks = tickAnyBlock = false;
+        spatialCulling = cityCadence = false;
+        createTickDistance = 8;
+        createTickInterval = 5;
+        cacheParticleLight = particleBudget = true;
+        cullDistantBlockSounds = true;
+        cullBreakingOverlays = limitBreakingOverlays = true;
+        particlesPerTick = 48;
+        disableTextureInterpolation = true;
+        limitMeshWorkers = true;
+        hideFactoryConnections = false;
+    }
+
+    public void applyCityProfile() {
+        enabled = distanceCreateTicks = cityCadence = true;
+        freezeCreateClientTicks = throttleHiddenCreate = occludeCreateTicks = false;
+        frameGenerationMode = dev.slopium.framegen.FrameGenerationMode.OFF;
+        createTickDistance = 8;
+        createTickInterval = 10;
+        factoryConnectionRange = factoryItemRange = factoryBulbRange = true;
+        // Optional: dense offscreen cells only. A mostly visible wall costs more tests than it saves.
+        factoryConnectionDistance = Math.min(factoryConnectionDistance, 2);
+        factoryItemDistance = Math.min(factoryItemDistance, 10);
+        factoryBulbDistance = Math.min(factoryBulbDistance, 12);
+        limitBlockEntityRendering = true;
+        blockEntityRenderDistance = Math.min(blockEntityRenderDistance, 32);
+        throttleCreateVisuals = true;
+        createVisualDistance = Math.min(createVisualDistance, 16);
+        createVisualInterval = Math.max(createVisualInterval, 6);
+        cullDistantBlockSounds = true;
+    }
+
+    /** A second application never overwrites the user's pre-factory settings. */
+    public void saveBeforeFactory() throws IOException {
+        var backup = path().resolveSibling("slopium.before-factory.json");
+        if (!Files.exists(backup)) {
+            Files.createDirectories(backup.getParent());
+            Files.writeString(backup, GSON.toJson(this), java.nio.file.StandardOpenOption.CREATE_NEW);
+        }
+    }
+
+    public SlopiumConfig beforeFactory() throws IOException {
+        var backup = path().resolveSibling("slopium.before-factory.json");
+        var previous = GSON.fromJson(Files.readString(backup), SlopiumConfig.class);
+        if (previous == null) throw new IOException("Empty factory backup");
+        previous.validate();
+        return previous;
+    }
 
     public static SlopiumConfig get() {
         if (instance == null) {
@@ -129,18 +195,22 @@ public final class SlopiumConfig {
     }
 
     public void save() {
-        validate();
-        Path target = path(), temporary = target.resolveSibling("slopium.json.tmp");
         try {
-            Files.createDirectories(target.getParent());
-            Files.writeString(temporary, GSON.toJson(this));
-            try {
-                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
-            }
+            saveChecked();
         } catch (IOException e) {
             LogUtils.getLogger().error("Slopium cannot save configuration", e);
+        }
+    }
+
+    void saveChecked() throws IOException {
+        validate();
+        Path target = path(), temporary = target.resolveSibling("slopium.json.tmp");
+        Files.createDirectories(target.getParent());
+        Files.writeString(temporary, GSON.toJson(this));
+        try {
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

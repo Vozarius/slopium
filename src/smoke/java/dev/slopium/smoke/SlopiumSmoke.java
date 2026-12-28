@@ -21,7 +21,7 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = "slopium_smoke", dist = Dist.CLIENT)
 public final class SlopiumSmoke {
     private int frames, pageIndex = 1, capturedPages;
-    private boolean opened, captured, languageRequested;
+    private boolean opened, captured, languageRequested, background;
 
     public SlopiumSmoke() {
         if(Boolean.getBoolean("slopium.worldSmoke")){new SmokeWorldFrames();return;}
@@ -31,6 +31,14 @@ public final class SlopiumSmoke {
 
     private void tick(ClientTickEvent.Post event) {
         Minecraft client = Minecraft.getInstance();
+        if (Boolean.getBoolean("slopium.optimizationSmoke") && !background) {
+            org.lwjgl.glfw.GLFW.glfwHideWindow(client.getWindow().getWindow());
+            background = true;
+        }
+        if (background) {
+            client.noRender = false;
+            client.setWindowActive(true);
+        }
         if (opened || !(client.screen instanceof TitleScreen)) return;
         if(Boolean.getBoolean("slopium.englishSmoke")&&!languageRequested){
             languageRequested=true;client.getLanguageManager().setSelected("en_us");client.options.languageCode="en_us";client.reloadResourcePacks();return;

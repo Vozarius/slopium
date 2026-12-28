@@ -3,6 +3,10 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import java.util.*;
 class BackendTest {
+    @Test void allFourCutoffsSurviveWithAndWithoutMipping() {
+        for(int cutoff=0;cutoff<4;cutoff++) for(int mip=0;mip<2;mip++)
+            assertEquals(4*mip+cutoff,dev.slopium.terrain.sodiumCompat.MeshSegments.flags(2*cutoff+mip));
+    }
     @Test void fallbackForEachMissingExtension(){for(var key:BackendChoice.REQUIRED){var set=new HashSet<>(BackendChoice.REQUIRED);set.remove(key);assertFalse(BackendChoice.supports(true,set),key);}assertFalse(BackendChoice.supports(false,BackendChoice.REQUIRED));assertTrue(BackendChoice.supports(true,BackendChoice.REQUIRED));}
     @Test void modeAndCompatibility(){assertEquals("NV",BackendChoice.select(true,false,true,false));assertNotEquals("NV",BackendChoice.select(false,false,true,false));assertNotEquals("NV",BackendChoice.select(true,true,true,false));assertNotEquals("NV",BackendChoice.select(true,false,true,true));}
     @Test void incompatibleModesHaveDistinctFallbackReasons(){

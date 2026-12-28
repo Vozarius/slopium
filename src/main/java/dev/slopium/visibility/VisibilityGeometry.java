@@ -24,9 +24,9 @@ public final class VisibilityGeometry {
         generation();
         if(COLUMNS.size()>65536) reset();
         long value=++revision;
-        // Neighbour-dependent shapes can cross a chunk boundary.
-        for(int x=(pos.getX()-1)>>4;x<=((pos.getX()+1)>>4);x++)
-            for(int z=(pos.getZ()-1)>>4;z<=((pos.getZ()+1)>>4);z++) COLUMNS.put(ChunkPos.asLong(x,z),value);
+        // A 3x3 wall proof can use a neighbouring cell whose own shape depends on its neighbour.
+        for(int x=(pos.getX()-2)>>4;x<=((pos.getX()+2)>>4);x++)
+            for(int z=(pos.getZ()-2)>>4;z<=((pos.getZ()+2)>>4);z++) COLUMNS.put(ChunkPos.asLong(x,z),value);
         publish();
     }
     public static void chunk(int x,int z) {

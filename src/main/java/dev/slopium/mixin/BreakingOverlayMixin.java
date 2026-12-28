@@ -26,16 +26,22 @@ public abstract class BreakingOverlayMixin {
     private void slopium$cullCracks(BlockState state, BlockPos pos, BlockAndTintGetter world,
                                     PoseStack pose, VertexConsumer consumer, ModelData modelData, CallbackInfo ci) {
         var config = SlopiumConfig.get();
-        if (!config.enabled || !config.cullBreakingOverlays) return;
+        if (!config.enabled || !(config.cullBreakingOverlays || config.limitBreakingOverlays)) return;
         if (config.diagnostics) SlopiumStats.breakingOverlaysChecked++;
         var client = Minecraft.getInstance();
         if (client.level == null || world != client.level) return;
         var frustum = ((LevelRendererAccessor) client.levelRenderer).slopium$frustum();
         // Extra margin protects models extending outside their owning block.
-        if (frustum != null && !frustum.isVisible(new AABB(
+        boolean outside = config.cullBreakingOverlays && frustum != null && !frustum.isVisible(new AABB(
                 pos.getX() - 2.0, pos.getY() - 2.0, pos.getZ() - 2.0,
-                pos.getX() + 3.0, pos.getY() + 3.0, pos.getZ() + 3.0))
-                && !SableGuard.protects(client.level, pos)) {
+                pos.getX() + 3.0, pos.getY() + 3.0, pos.getZ() + 3.0));
+        var eye = client.gameRenderer.getMainCamera().getPosition();
+        if (SableGuard.protects(client.level, pos) || SableGuard.protects(client.level, BlockPos.containing(eye))
+                || client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getBlockPos().equals(pos))
+            return;
+        if (outside || config.limitBreakingOverlays && pos.distToCenterSqr(eye) > 24 * 24
+                || config.cullBreakingOverlays && config.occludeCreateRendering && state.isSolidRender(world,pos)
+                && dev.slopium.visibility.VisibilityPool.hiddenCracks(pos,eye)) {
             if (config.diagnostics) SlopiumStats.breakingOverlaysSkipped++;
             ci.cancel();
         }

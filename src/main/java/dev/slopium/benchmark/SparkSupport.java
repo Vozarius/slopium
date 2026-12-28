@@ -15,10 +15,21 @@ public final class SparkSupport {
         if(container.getActiveSampler()!=null)throw new IllegalStateException("Spark already recording; user's sampler left untouched");
         var sampler=new SamplerBuilder().samplingInterval(10).forceJavaSampler(true).threadDumper(ThreadDumper.ALL)
             .threadGrouper(ThreadGrouper.BY_NAME).ignoreSleeping(true).start(platform);
-        container.setActiveSampler(sampler);
+        try {
+            container.setActiveSampler(sampler);
+        } catch (RuntimeException registrationFailure) {
+            // Spark uses compareAndSet(null, sampler). A concurrent sampler owns the slot.
+            try { sampler.stop(false); }
+            catch (RuntimeException cleanup) { registrationFailure.addSuppressed(cleanup); }
+            throw registrationFailure;
+        }
         return new SparkProfiler.Handle(){
             private boolean stopped;
-            private synchronized void stop(){if(!stopped){stopped=true;sampler.stop(false);container.unsetActiveSampler(sampler);}}
+            private synchronized void stop(){
+                if(stopped)return;
+                stopped=true;
+                try { sampler.stop(false); } finally { container.unsetActiveSampler(sampler); }
+            }
             public void cancel(){stop();}
             public CompletableFuture<String> finish(Path file,String comment){
                 stop();

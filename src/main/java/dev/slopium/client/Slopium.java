@@ -18,11 +18,14 @@ public final class Slopium {
     private static volatile long configRevision;
     private static volatile long frame;
     private static boolean hadLevel;
+    private static boolean meshLimit;
 
     public Slopium(net.neoforged.bus.api.IEventBus modBus) {
         SlopiumConfig.get();
+        meshLimit = SlopiumConfig.get().enabled && SlopiumConfig.get().limitMeshWorkers;
         modBus.addListener((net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent event)->event.enqueueWork(dev.slopium.visibility.ProcessedBlocks::discover));
         NeoForge.EVENT_BUS.addListener(Slopium::registerCommands);
+        Telemetry.register();
         NeoForge.EVENT_BUS.addListener(dev.slopium.framegen.FrameGeneration::overlay);
         NeoForge.EVENT_BUS.addListener(dev.slopium.benchmark.PerformanceAnalysis::overlay);
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) -> {
@@ -93,7 +96,11 @@ public final class Slopium {
         if (loaded("sodiumdynamiclights")) SodiumLightBridge.clear();
         // Cached chunk light must be rebuilt when a source group is disabled/re-enabled.
         Minecraft client = Minecraft.getInstance();
-        if (terrain && (loaded("sodiumdynamiclights") || dev.slopium.terrain.TerrainBackend.preferenceChanged()) && client.level != null) client.levelRenderer.allChanged();
+        boolean limited = SlopiumConfig.get().enabled && SlopiumConfig.get().limitMeshWorkers;
+        boolean resetWorkers = meshLimit != limited;
+        meshLimit = limited;
+        if (client.level != null && (resetWorkers || terrain && (loaded("sodiumdynamiclights")
+                || dev.slopium.terrain.TerrainBackend.preferenceChanged()))) client.levelRenderer.allChanged();
     }
 
     public static boolean loaded(String id) { return ModList.get().isLoaded(id); }
@@ -110,6 +117,10 @@ public final class Slopium {
 
     private static void registerCommands(RegisterClientCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("slopium")
+            .then(Commands.literal("factory")
+                .then(Commands.literal("apply").executes(context -> factoryProfile(false,false)))
+                .then(Commands.literal("city").executes(context -> factoryProfile(false,true)))
+                .then(Commands.literal("restore").executes(context -> factoryProfile(true,false))))
             .then(Commands.literal("analyze").executes(context -> {
                 Minecraft.getInstance().tell(() -> Minecraft.getInstance().setScreen(new dev.slopium.benchmark.AnalysisScreen(null))); return Command.SINGLE_SUCCESS;
             }).then(Commands.literal("stop").executes(context -> {dev.slopium.benchmark.PerformanceAnalysis.cancel("stopped by command");return Command.SINGLE_SUCCESS;})))
@@ -144,6 +155,8 @@ public final class Slopium {
                 context.getSource().sendSuccess(() -> Component.literal("Radical | item sprites=" + SlopiumStats.itemImpostorsRendered
                     + " | Create visual frames=" + SlopiumStats.CREATE_VISUALS_SKIPPED.sum()
                     + " | particles rejected=" + SlopiumStats.particleBudgetSkipped
+                    + " | debris batches skipped=" + SlopiumStats.debrisBatchesSkipped
+                    + " | distant block sounds skipped=" + SlopiumStats.distantBlockSoundsSkipped
                     + " | texture blends=" + SlopiumStats.textureInterpolationsSkipped), false);
                 context.getSource().sendSuccess(() -> Component.literal("Targeted | particle light hits=" + SlopiumStats.particleLightHits
                     + " | particle draws=" + SlopiumStats.particleDrawsSkipped + " | factory paths=" + SlopiumStats.factoryPathsSkipped
@@ -213,5 +226,31 @@ public final class Slopium {
                 context.getSource().sendSuccess(() -> Component.literal("Slopium: counters reset"), false);
                 return Command.SINGLE_SUCCESS;
             })));
+    }
+
+    private static int factoryProfile(boolean restore, boolean city) {
+        var player = Minecraft.getInstance().player;
+        if (player == null) return 0;
+        if (dev.slopium.benchmark.PerformanceAnalysis.running()) {
+            player.displayClientMessage(Component.translatable("slopium.factory.busy"),false);
+            return 0;
+        }
+        var c = SlopiumConfig.get();
+        try {
+            var gson = new com.google.gson.Gson();
+            var next = restore ? c.beforeFactory() : gson.fromJson(gson.toJsonTree(c),SlopiumConfig.class);
+            if (!restore) {
+                c.saveBeforeFactory();
+                if (city) next.applyCityProfile(); else next.applyFactoryProfile();
+            }
+            next.saveChecked();
+            dev.slopium.benchmark.PerformanceAnalysis.restore(gson.toJsonTree(next).getAsJsonObject());
+            refreshOptions();
+            player.displayClientMessage(Component.translatable(restore ? "slopium.factory.restored" : city ? "slopium.factory.city" : "slopium.factory.applied"),false);
+            return Command.SINGLE_SUCCESS;
+        } catch (java.io.IOException | com.google.gson.JsonParseException ex) {
+            player.displayClientMessage(Component.translatable("slopium.factory.error",ex.getMessage()),false);
+            return 0;
+        }
     }
 }

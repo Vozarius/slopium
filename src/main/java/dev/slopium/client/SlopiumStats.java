@@ -3,6 +3,7 @@ package dev.slopium.client;
 public final class SlopiumStats {
     public static long visibilityReads,visibilityHits,visibilityUnknown,visibilityRays,visibilityPasses,visibilityNanos,visibilityMaxNanos;
     public static long particleSharedLightHits;
+    public static long debrisBatchesSkipped, distantBlockSoundsSkipped;
     public static long visibilityPathReuse,visibilityWitnessReuse,visibilityCells;
     public static int visibilityEntries,visibilityPending;
 
@@ -28,13 +29,14 @@ public final class SlopiumStats {
     public static long indexBuildNanos;
     public static long eligibleTicksChecked, tickNotReady, tickVisibleOrExcluded, tickNear, tickSableProtected, hiddenTicksChecked;
 
-    public static long cameraChecks, cameraRejects;
+    public static long cameraChecks, cameraRejects, cellTests, cellSkips;
     public static boolean flywheelNativeDepth, flywheelGpuModels;
 
     public static void reset() {
+        debrisBatchesSkipped = distantBlockSoundsSkipped = 0;
         dev.slopium.visibility.SectionVisibility.resetCounters();
         dev.slopium.framegen.FrameGeneration.resetCounters();
-        cameraChecks=cameraRejects=0;
+        cellTests=cellSkips=cameraChecks=cameraRejects=0;
         particleSharedLightHits=0;
         visibilityPathReuse=visibilityWitnessReuse=visibilityCells=0;
         visibilityReads=visibilityHits=visibilityUnknown=visibilityRays=visibilityPasses=visibilityNanos=visibilityMaxNanos=0;
