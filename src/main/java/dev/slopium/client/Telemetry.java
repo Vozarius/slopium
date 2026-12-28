@@ -193,6 +193,7 @@ public final class Telemetry {
             "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs lightTextureUs cumulativeFarLists cumulativeFarEntries",
             "work: frameId xaeroProcessUs cumulativeFlywheelCullUs cumulativeCellTests cumulativeObjectTestsAvoided cumulativeObjectTests (counters require diagnostics)",
             "screen: frameId screenClass (no text or title)",
+            "mesh: frameId cumulativeHits cumulativeMisses cumulativeReusedBytes cumulativeHitUs cumulativeMissUs",
             "panels: frameId flatIcons originalSegments mergedRuns",
             "paths: frameId rendered skipped cpuWallUs (included in renderUs)",
             "gpu: frameId timestampSpanUs (includes idle, delayed, missing if unavailable)",
@@ -265,6 +266,9 @@ public final class Telemetry {
         mapNs=entityNs=blockNs=particleNs=writerNs=0;
         budgetCalls=0;
         if (paths + rejectedPaths > 0) row("paths\t"+frame+"\t"+paths+"\t"+rejectedPaths+"\t"+pathNanos/1000);
+        var cache = dev.slopium.visibility.PackedMeshCache.INSTANCE;
+        row("mesh\t"+frame+"\t"+cache.hits+"\t"+cache.misses+"\t"+cache.reusedBytes+"\t"
+            +cache.hitNanos/1000+"\t"+cache.missNanos/1000);
         if(icons+segments>0) row("panels\t"+frame+"\t"+icons+"\t"+segments+"\t"+runs);
         icons=segments=runs=0;
         paths = rejectedPaths = 0;

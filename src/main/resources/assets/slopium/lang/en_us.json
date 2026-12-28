@@ -1,5 +1,5 @@
 {
-  "slopium.version": "Beta 21",
+  "slopium.version": "Beta 29",
   "slopium.factory.city": "City mode. Distant machinery and Xaero map scans update less often. Detail range reduced. Extra GPU pass and frame generation off. Undo with /slopium factory restore.",
   "slopium.factory.applied": "Factory profile enabled. Frame generation is off. Distant machinery updates less often, particles and sounds are limited. Use /slopium factory restore to revert.",
   "slopium.factory.restored": "Restored settings from before the first factory profile activation.",
@@ -131,7 +131,7 @@
   "slopium.factory_items": "Hide distant panel items",
   "slopium.factory_items.tooltip": "Hide selected panel items beyond the radius. Filters and server logistics remain.",
   "slopium.panel_lod": "Simplified Create panels",
-  "slopium.panel_lod.tooltip": "Solid connection lines at any distance. Simple icons flatten at a distance. Aiming restores item models.",
+  "slopium.panel_lod.tooltip": "Original Create models and paths within 3 blocks or when targeted. Farther away, simple icons and paths are simplified until their visibility limit.",
   "slopium.factory_item_distance": "Item visibility radius, blocks",
   "slopium.factory_item_distance.tooltip": "Item radius for selected panels, in blocks.",
   "slopium.occluders.opaque": "Opaque",

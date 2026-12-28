@@ -44,8 +44,10 @@ public final class FactoryBenchmark {
     private final List<BlockPos> machines = new ArrayList<>();
     private boolean started, building, measuring;
     private volatile boolean placed;
+    private static boolean triple() { return MODE.equals("triple"); }
+    private static int lift() { return triple() ? 96 : 0; }
     private static boolean menuTest() { return MODE.equals("menu"); }
-    private static boolean urban() { return MODE.equals("urban") || menuTest(); }
+    private static boolean urban() { return MODE.equals("urban") || menuTest() || triple(); }
     private net.minecraft.client.gui.screens.Screen benchmarkScreen;
     private static boolean nearView() { return MODE.equals("near") || MODE.equals("wall") || MODE.equals("detail") || urban(); }
     private static boolean metroTest() { return MODE.equals("metro") || MODE.equals("district") || MODE.equals("wall") || MODE.equals("detail") || urban(); }
@@ -54,6 +56,12 @@ public final class FactoryBenchmark {
     private boolean panelView;
     private static final boolean REVERSE = metroTest() && Boolean.getBoolean("slopium.factoryReverse");
     private void profile(boolean city) throws Exception {
+        if (triple()) {
+            var server = Objects.requireNonNull(Minecraft.getInstance().getSingleplayerServer());
+            server.execute(() -> server.getPlayerList().getPlayers().getFirst()
+                .teleportTo(phase == 1 ? 56 : 45,97+lift(),123.5));
+            return;
+        }
         // Changing worker count rebuilds the renderer and repopulates Flywheel.
         // Keep workers fixed inside the timed urban A/B/A and isolate the tick path.
         if (urban() && (phase == 1 || phase == 2)) {
@@ -160,8 +168,24 @@ public final class FactoryBenchmark {
             mc.createWorldOpenFlows().createFreshLevel("factory-" + id,
                 new LevelSettings("Factory " + id, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
                     new GameRules(), WorldDataConfiguration.DEFAULT), new WorldOptions(42, false, false),
-                r -> r.registryOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).createWorldDimensions(), mc.screen);
+                r -> {
+                    var presets = r.registryOrThrow(Registries.WORLD_PRESET);
+                    if (!triple()) return presets.getOrThrow(WorldPresets.FLAT).createWorldDimensions();
+                    if (!ModList.get().isLoaded("distanthorizons")) throw new AssertionError("DH missing");
+                    var path = ModList.get().getModFileById("mr_still_life").getFile()
+                        .findResource("data","minecraft","dimension","overworld.json");
+                    try (var reader = Files.newBufferedReader(path)) {
+                        var ops = net.minecraft.resources.RegistryOps.create(com.mojang.serialization.JsonOps.INSTANCE, r);
+                        var stem = net.minecraft.world.level.dimension.LevelStem.CODEC.parse(ops,
+                            com.google.gson.JsonParser.parseReader(reader)).getOrThrow();
+                        var dims = new HashMap<>(presets.getOrThrow(WorldPresets.NORMAL).createWorldDimensions().dimensions());
+                        dims.put(net.minecraft.world.level.dimension.LevelStem.OVERWORLD,stem);
+                        return new net.minecraft.world.level.levelgen.WorldDimensions(dims);
+                    } catch (java.io.IOException e) { throw new AssertionError(e); }
+                }, mc.screen);
         }
+        if (triple() && started && mc.level == null && mc.screen instanceof TitleScreen
+                && System.currentTimeMillis() - id > 180000) throw new AssertionError("Triple world failed to open");
         if (!started || mc.level == null || mc.player == null || mc.screen != benchmarkScreen) return;
         if (!building) {
             building = true;
@@ -170,7 +194,7 @@ public final class FactoryBenchmark {
                 try {
                     var player = server.getPlayerList().getPlayers().getFirst();
                     player.setGameMode(GameType.SPECTATOR);
-                    if (nearView()) player.teleportTo(menuTest() ? 59.8 : 56,97,123.5);
+                    if (nearView()) player.teleportTo(menuTest() || triple() ? 59.8 : 56,97+lift(),123.5);
                     else player.teleportTo(48.5, 79, 123.5);
                     player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                         net.minecraft.world.effect.MobEffects.NIGHT_VISION, 24000, 0, false, false));
@@ -224,34 +248,55 @@ public final class FactoryBenchmark {
         }
         var blocks = file.getList("blocks", Tag.TAG_COMPOUND);
         LOG.info("FACTORY placing {} blocks, unavailable palette entries {}", blocks.size(), missing);
-        for (int pass = 0; pass < 2; pass++) for (Tag tag : blocks) {
-            CompoundTag entry = (CompoundTag) tag;
-            var xyz = entry.getList("pos", Tag.TAG_INT);
-            BlockPos pos = ORIGIN.offset(xyz.getInt(0), xyz.getInt(1), xyz.getInt(2));
-            if (pass == 0) {
-                level.setBlock(pos, palette.get(entry.getInt("state")), 2 | 16 | 64);
-            } else if (entry.contains("nbt") && level.getBlockEntity(pos) != null) {
-                var be = level.getBlockEntity(pos);
-                var data = entry.getCompound("nbt");
-                if (be instanceof KineticBlockEntity) {
-                    machines.add(pos);
-                    data.remove("Source");
-                    data.remove("Network");
-                    data.remove("Speed");
-                    data.putBoolean("NeedsSpeedUpdate", true);
+        if (triple()) {
+            var generator = level.getChunkSource().getGenerator();
+            var source = level.getServer().getResourceManager().getResource(
+                ResourceLocation.parse("minecraft:worldgen/noise_settings/overworld.json")).orElseThrow();
+            LOG.info("FACTORY world={} settings={} depth={} DH={}",generator.getClass().getName(),source.sourcePackId(),
+                generator.getGenDepth(), ModList.get().isLoaded("distanthorizons"));
+            if (generator.getGenDepth() != 576) throw new AssertionError("Still Life settings missing");
+        }
+        for (int offset : triple() ? new int[]{0,-48,48} : new int[]{0}) {
+            for (int pass = 0; pass < 2; pass++) for (Tag tag : blocks) {
+                CompoundTag entry = (CompoundTag) tag;
+                var xyz = entry.getList("pos", Tag.TAG_INT);
+                BlockPos pos = ORIGIN.offset(xyz.getInt(0), xyz.getInt(1)+lift(), xyz.getInt(2)+offset);
+                if (pass == 0) {
+                    level.setBlock(pos, palette.get(entry.getInt("state")), 2 | 16 | 64);
+                } else if (entry.contains("nbt") && level.getBlockEntity(pos) != null) {
+                    var be = level.getBlockEntity(pos);
+                    var data = entry.getCompound("nbt").copy();
+                    if (triple()) for (String key : List.of("Controller","ControllerPos","LastKnownPos","Breaking")) {
+                        int[] coord = data.getIntArray(key);
+                        if (coord.length == 3) {
+                            coord[1] += lift();
+                            coord[2] += offset;
+                            data.putIntArray(key,coord);
+                        }
+                    }
+                    if (be instanceof KineticBlockEntity) {
+                        machines.add(pos);
+                        data.remove("Source");
+                        data.remove("Network");
+                        data.remove("Speed");
+                        data.putBoolean("NeedsSpeedUpdate", true);
+                    }
+                    be.loadWithComponents(data, level.registryAccess());
+                    be.setChanged();
                 }
-                be.loadWithComponents(data, level.registryAccess());
-                be.setChanged();
             }
+            // The isolated 25th conveyor has no connections and no source in the original file.
+            level.setBlock(ORIGIN.offset(9,11+lift(),40+offset), BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:creative_motor"))
+                .defaultBlockState().setValue(BlockStateProperties.FACING, net.minecraft.core.Direction.DOWN), 3);
         }
         // The schematic has gauges but no incoming paths. Add a separate stress wall in this test only.
         if (panelTest()) {
-            var template = new BlockPos(46,79,112);
+            var template = new BlockPos(46,79+lift(),112);
             var state = level.getBlockState(template).rotate(net.minecraft.world.level.block.Rotation.CLOCKWISE_180);
             var data = level.getBlockEntity(template).saveWithoutMetadata(level.registryAccess());
             if (!data.contains("top_left")) throw new AssertionError("Expected top-left gauge");
             for (int y=96; y<102; y++) for (int z=114; z<132; z++) {
-                var pos = new BlockPos(61,y,z);
+                var pos = new BlockPos(61,y+lift(),z);
                 level.setBlock(pos.east(), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 2);
                 level.setBlock(pos, state, 2);
                 var tag = data.copy();
@@ -263,8 +308,8 @@ public final class FactoryBenchmark {
                 var links = new ListTag();
                 for (int i=1;i<=6;i++) {
                     var from = new CompoundTag();
-                    int sourceY = menuTest() && i == 6 ? 96 + (y-96+3)%6 : y;
-                    from.putIntArray("pos",new int[]{61,sourceY,114+(z-114+i*2)%18});
+                    int sourceY = (menuTest() || triple()) && i == 6 ? 96 + (y-96+3)%6 : y;
+                    from.putIntArray("pos",new int[]{61,sourceY+lift(),114+(z-114+i*2)%18});
                     from.putString("slot","top_left");
                     var link = new CompoundTag();
                     link.put("position",from);
@@ -278,10 +323,7 @@ public final class FactoryBenchmark {
                 gauge.setChanged();
             }
         }
-        // The isolated 25th conveyor has no connections and no source in the original file.
-        level.setBlock(ORIGIN.offset(9,11,40), BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:creative_motor"))
-            .defaultBlockState().setValue(BlockStateProperties.FACING, net.minecraft.core.Direction.DOWN), 3);
-        if ((MODE.equals("district") || urban())) {
+        if (!triple() && (MODE.equals("district") || urban())) {
             // Four powered banks under factory04, 192 independent rows. The fixture
             // lets Create propagate rotation. No synthetic speeds or simulated ticks.
             var shaft = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:shaft"))
@@ -317,7 +359,7 @@ public final class FactoryBenchmark {
             timing=false;
         }
         if (failure != null) throw new AssertionError("Factory placement failed", failure);
-        if (System.currentTimeMillis() - id > 450000) throw new AssertionError("Factory timeout");
+        if (System.currentTimeMillis() - id > (triple() ? 900000 : 450000)) throw new AssertionError("Factory timeout");
         Minecraft mc = Minecraft.getInstance();
         if (!placed || mc.player == null || mc.level == null || mc.screen != benchmarkScreen || mc.getOverlay() != null) return;
         try {
@@ -422,6 +464,7 @@ public final class FactoryBenchmark {
                 net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher().execute("slopium telemetry stop",
                     net.neoforged.neoforge.client.ClientCommandHandler.getSource());
             if (++phase == 3) {
+                if (triple()) MeshReplay.measure(mc);
                 if (menuTest()) mc.setScreen(null);
                 if (REVERSE) profile(false);
                 mc.stop();
@@ -447,16 +490,29 @@ public final class FactoryBenchmark {
         if (panelTest()) {
             int links = 0;
             for (int y=96;y<102;y++) for (int z=114;z<132;z++) {
-                if (mc.level.getBlockEntity(new BlockPos(61,y,z)) instanceof com.simibubi.create.content.logistics.factoryBoard.FactoryPanelBlockEntity board)
+                if (mc.level.getBlockEntity(new BlockPos(61,y+lift(),z)) instanceof com.simibubi.create.content.logistics.factoryBoard.FactoryPanelBlockEntity board)
                     for (var panel : board.panels.values()) if (panel.isActive()) links += panel.targetedBy.size();
             }
             LOG.info("FACTORY panel active links={}",links);
             if (links != 648 || !panelView) throw new AssertionError("Incomplete panel wall");
         }
-        if ((MODE.equals("district") || urban()) && (running.getOrDefault("create:shaft",0) < (urban() ? 21504 : 12288) + 153
+        if (!triple() && (MODE.equals("district") || urban()) && (running.getOrDefault("create:shaft",0) < (urban() ? 21504 : 12288) + 153
                 || storage.getAllVisuals().size() < 11500))
             throw new AssertionError("Incomplete district load");
-        if (running.getOrDefault("create:mechanical_drill",0) != 196 || running.getOrDefault("create:belt",0) != 1415
+        if (triple()) {
+            LOG.info("FACTORY range={} camera={}",phase,mc.gameRenderer.getMainCamera().getPosition());
+            for (int dz : new int[]{0,-48,48}) {
+                var copy = new TreeMap<String,Integer>();
+                for (var pos : machines) if (pos.getZ() >= 102+dz && pos.getZ() < 149+dz
+                    && mc.level.getBlockEntity(pos) instanceof KineticBlockEntity be && be.getSpeed()!=0)
+                    copy.merge(BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock()).toString(),1,Integer::sum);
+                LOG.info("FACTORY copy={} drills={} belts={} chains={} shafts={}",dz,copy.get("create:mechanical_drill"),
+                    copy.get("create:belt"),copy.get("create:chain_conveyor"),copy.get("create:shaft"));
+                if (copy.getOrDefault("create:mechanical_drill",0)!=196 || copy.getOrDefault("create:belt",0)!=1415
+                    || copy.getOrDefault("create:chain_conveyor",0)!=25 || copy.getOrDefault("create:shaft",0)<153)
+                    throw new AssertionError("Incomplete running copy " + dz);
+            }
+        } else if (running.getOrDefault("create:mechanical_drill",0) != 196 || running.getOrDefault("create:belt",0) != 1415
             || running.getOrDefault("create:chain_conveyor",0) != 25 || running.getOrDefault("create:shaft",0) < 153
             // Panel benchmark checks all 648 paths and the running machines above. Looking
             // upward changes the visible Flywheel population relative to the factory view.

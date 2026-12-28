@@ -19,6 +19,8 @@ public final class PanelLod {
     private PanelLod() {}
     public static final ThreadLocal<PanelPrefixes> PREFIXES = ThreadLocal.withInitial(PanelPrefixes::new);
 
+    public static final ThreadLocal<PanelPrefixes> NATIVE = ThreadLocal.withInitial(PanelPrefixes::new);
+
     private static void orient(PoseStack pose, BlockState state) {
         pose.pushPose();
         pose.translate(.5,.5,.5);
@@ -29,7 +31,7 @@ public final class PanelLod {
     }
 
     public static boolean icons(FactoryPanelBlockEntity board, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
-        if (!FactoryDetailControl.far(board,2)) return false;
+        if (!FactoryDetailControl.far(board,FactoryDetailControl.DETAIL)) return false;
         var mc = Minecraft.getInstance();
         // A 3D filter should not force native rendering of the other three slots.
         TextureAtlasSprite tl = null, tr = null, bl = null, br = null;
@@ -103,7 +105,7 @@ public final class PanelLod {
         int status = panel.getIngredientStatusColor();
         int color = 0xff000000 | status;
         // Put overlapping status colours on distinct planes. Unmet demand wins.
-        float depth = .012f + .002f * switch (status) {
+        float depth = .002f + .001f * switch (status) {
             case 0x888898 -> 0;
             case 0x9EFF7F -> 1;
             case 0x22AFAF -> 2;
@@ -123,7 +125,7 @@ public final class PanelLod {
                 while (end<path.size() && path.get(end)==dir) end++;
                 float x1=x+dir.getStepX()*(end-i)*.5f, z1=z+dir.getStepZ()*(end-i)*.5f;
                 quad(out,pose.last(),sprite,Math.min(x,x1)-.022f,Math.min(z,z1)-.022f,
-                    Math.max(x,x1)+.022f,Math.max(z,z1)+.022f,depth+(dir.getStepX()==0?.001f:0),color,net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+                    Math.max(x,x1)+.022f,Math.max(z,z1)+.022f,depth+(dir.getStepX()==0?.0005f:0),color,net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
                 x=x1; z=z1; i=end; runs++;
             }
             Telemetry.panelRuns(path.size(),runs);

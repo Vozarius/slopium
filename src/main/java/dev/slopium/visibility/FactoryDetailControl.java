@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 
 /** Visual detail cutoff only. World data, panel behaviour ticks and item stacks are untouched. */
 public final class FactoryDetailControl {
+    public static final int DETAIL = 3;
     private FactoryDetailControl() {}
     public static boolean far(FactoryPanelBlockEntity panel, int distance) {
         if (!eligible(panel)) return false;

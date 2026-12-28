@@ -21,6 +21,7 @@
     "XaeroWriterMixin",
     "ClientTickTimingMixin",
     "LightTimingMixin",
+    "QuadMeshCacheMixin",
     "XaeroBenchmarkMixin",
     "SodiumBlockEntityBudgetMixin",
     "SodiumMeshWorkersMixin",
