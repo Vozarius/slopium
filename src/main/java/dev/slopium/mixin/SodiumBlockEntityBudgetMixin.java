@@ -38,11 +38,6 @@ public abstract class SodiumBlockEntityBudgetMixin {
             BlockEntityRenderDispatcher dispatcher, BlockEntity be, LocalPlayer player, LocalBooleanRef glowing, CallbackInfo ci) {
         var c = SlopiumConfig.get();
         if (!c.enabled) return;
-        // Sodium's ordinary BE pass never consumes the GPU terrain/instance mask.
-        if (c.cameraCulling && dev.slopium.client.Slopium.createAvailable()
-                && dev.slopium.visibility.BeltDraw.empty(be)) {
-            ci.cancel(); return;
-        }
         // Reject out-of-range bounds before allocating visibility work for this pass.
         if (c.limitBlockEntityRendering && be.getLevel() != null
                 && !SableGuard.protects(be.getLevel(), be.getBlockPos())) {
@@ -52,6 +47,11 @@ public abstract class SodiumBlockEntityBudgetMixin {
                 if (c.diagnostics) SlopiumStats.blockEntityDrawsSkipped++;
                 ci.cancel(); return;
             }
+        }
+        // Sodium's ordinary BE pass never consumes the GPU terrain/instance mask.
+        if (c.cameraCulling && dev.slopium.client.Slopium.createAvailable()
+                && dev.slopium.visibility.BeltDraw.empty(be)) {
+            ci.cancel(); return;
         }
         // A stale centre ray alone cannot hide a moving arm or a long conveyor.
         if ((c.hideAllCreateModels && dev.slopium.visibility.ProcessedBlocks.allows(be)

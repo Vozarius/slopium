@@ -37,6 +37,16 @@ public final class Telemetry {
         if(start) s.writerStart=System.nanoTime();
         else if(s.writerStart!=0){s.writerNs+=System.nanoTime()-s.writerStart;s.writerStart=0;}
     }
+    private long lightStart, lightNs;
+    public static void lightUpdate(boolean begin) {
+        var s = active;
+        if (s == null || s.client != Thread.currentThread()) return;
+        if (begin) s.lightStart = System.nanoTime();
+        else if (s.lightStart != 0) {
+            s.lightNs += System.nanoTime() - s.lightStart;
+            s.lightStart = 0;
+        }
+    }
     public static void tickPhase(int phase) {
         var s=active;
         if(s==null || s.tick==0 || s.client!=Thread.currentThread()) return;
@@ -180,7 +190,7 @@ public final class Telemetry {
         info.put("settings",JSON.toJsonTree(SlopiumConfig.get()));
         info.put("schema",List.of(
             "frame: endUs id intervalUs renderUs tickUs ticks menu paused focused yaw pitch sourceFps outputFps generatedTotal stage=deltaUs...",
-            "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs",
+            "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs lightTextureUs",
             "work: frameId xaeroProcessUs cumulativeFlywheelCullUs cumulativeCellTests cumulativeObjectTestsAvoided cumulativeObjectTests (counters require diagnostics)",
             "panels: frameId flatIcons originalSegments mergedRuns",
             "paths: frameId rendered skipped cpuWallUs (included in renderUs)",
@@ -247,7 +257,8 @@ public final class Telemetry {
             +SlopiumStats.cellTests+"\t"+SlopiumStats.cellSkips+"\t"+SlopiumStats.cameraChecks);
         row("cost\t"+frame+"\t"+entityNs/1000+"\t"+blockNs/1000+"\t"+particleNs/1000+"\t"
             +writerNs/1000+"\t"+budgetCalls+"\t"+SlopiumStats.distanceCreateTicksSkipped+"\t"
-            +dev.slopium.visibility.GpuSections.passes+"\t"+dev.slopium.visibility.GpuSections.submitNanos/1000);
+            +dev.slopium.visibility.GpuSections.passes+"\t"+dev.slopium.visibility.GpuSections.submitNanos/1000+"\t"+lightNs/1000);
+        lightNs=0;
         mapNs=entityNs=blockNs=particleNs=writerNs=0;
         budgetCalls=0;
         if (paths + rejectedPaths > 0) row("paths\t"+frame+"\t"+paths+"\t"+rejectedPaths+"\t"+pathNanos/1000);

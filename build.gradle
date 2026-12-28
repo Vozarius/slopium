@@ -34,7 +34,7 @@ repositories { mavenCentral() }
 def smokeProfile = providers.gradleProperty('smokeProfile').getOrElse('full')
 def smokeDir = file("run/smoke-${smokeProfile}")
 def factoryMode = providers.gradleProperty('factoryMode').getOrElse('baseline')
-if (!(factoryMode in ['baseline','default','walls','tuned','telemetry','city','panels','near','metro','district','wall','detail'])) throw new GradleException('Unknown factoryMode')
+if (!(factoryMode in ['baseline','default','walls','tuned','telemetry','city','panels','near','metro','district','wall','detail','urban'])) throw new GradleException('Unknown factoryMode')
 def factoryDir = file("run/smoke-factory-${factoryMode}")
 
 neoForge {
@@ -61,7 +61,7 @@ neoForge {
             if (project.hasProperty('factorySustained')) jvmArgument '-Dslopium.factorySustained=true'
             if (project.hasProperty('factoryBreakdown')) jvmArgument '-Dslopium.factoryBreakdown=true'
             if (project.hasProperty('factoryLoad')) jvmArgument '-Dslopium.factoryLoad=true'
-            if (factoryMode in ['district','wall','detail']) programArguments.addAll('--width','2560','--height','1385')
+            if (factoryMode in ['district','wall','detail','urban']) programArguments.addAll('--width','2560','--height','1385')
             else programArguments.addAll('--width', '1280', '--height', '720')
         }
         smokeClient {
@@ -197,7 +197,7 @@ tasks.named('runFactoryClient') {
     doLast {
         def shots = factoryDir.listFiles().findAll { it.name ==~ /factory-\d+-[012]\.png/ && it.lastModified() >= startedAt }
         if (shots.size() != 3) throw new GradleException('Incomplete factory benchmark')
-        if (factoryMode in ['telemetry', 'near', 'metro', 'district', 'wall','detail']) {
+        if (factoryMode in ['telemetry', 'near', 'metro', 'district', 'wall','detail','urban']) {
             def reports = fileTree(new File(factoryDir, 'slopium-reports')).matching {
                 include 'telemetry-*.zip'
             }.files.findAll { it.lastModified() >= startedAt }
@@ -239,7 +239,7 @@ def nativeFsr = tasks.register('buildNativeFsr', Exec) {
 }
 tasks.named('processResources') { dependsOn nativeFsr }
 tasks.named('jar') {
-    archiveVersion = 'beta-26'
+    archiveVersion = 'beta-27'
     from('LICENSE') { rename { 'LICENSE-slopium' } }
     from('licenses') { into 'licenses' }
     from('src/main/java/dev/slopium/framegen/reference') { into 'sources/dev/slopium/framegen/reference' }
@@ -248,11 +248,11 @@ tasks.named('jar') {
 
 java.withSourcesJar()
 tasks.named('sourcesJar') {
-    archiveVersion = 'beta-26'
+    archiveVersion = 'beta-27'
     from('LICENSE'); from('README.md'); from('THIRD_PARTY_NOTICES.md')
     from('docs/BETA19_TESTS.ru.md') { into 'docs' }
     from('docs/BETA20_TESTS.ru.md') { into 'docs' }
-    from('docs') { include 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md'; into 'docs' }
+    from('docs') { include 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md', 'BETA27.ru.md'; into 'docs' }
     from('src/factory') { into 'src/factory' }
     from('licenses') { into 'licenses' }
     from('native') { into 'native' }

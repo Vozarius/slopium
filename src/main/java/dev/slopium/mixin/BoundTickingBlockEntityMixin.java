@@ -32,6 +32,10 @@ public abstract class BoundTickingBlockEntityMixin {
     private boolean slopium$allowClientTick(boolean hasLevel) {
         if (!hasLevel || (!slopium$eligible && !slopium$create)) return hasLevel;
         if (blockEntity.getLevel() == null || !blockEntity.getLevel().isClientSide) return true;
+        if (slopium$create) {
+            int decision = dev.slopium.visibility.CreateDistanceControl.decision(blockEntity);
+            if (decision >= 0) return decision == 0;
+        }
         SlopiumConfig config = SlopiumConfig.get();
         if (!config.enabled || !(config.freezeCreateClientTicks || config.occludeCreateTicks
                 || config.distanceCreateTicks || config.throttleHiddenCreate)) return true;

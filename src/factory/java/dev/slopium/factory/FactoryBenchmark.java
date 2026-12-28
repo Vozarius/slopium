@@ -44,13 +44,22 @@ public final class FactoryBenchmark {
     private final List<BlockPos> machines = new ArrayList<>();
     private boolean started, building, measuring;
     private volatile boolean placed;
-    private static boolean nearView() { return MODE.equals("near") || MODE.equals("wall") || MODE.equals("detail"); }
-    private static boolean metroTest() { return MODE.equals("metro") || MODE.equals("district") || MODE.equals("wall") || MODE.equals("detail"); }
+    private static boolean nearView() { return MODE.equals("near") || MODE.equals("wall") || MODE.equals("detail") || MODE.equals("urban"); }
+    private static boolean metroTest() { return MODE.equals("metro") || MODE.equals("district") || MODE.equals("wall") || MODE.equals("detail") || MODE.equals("urban"); }
     private static boolean cityTest() { return MODE.equals("city") || metroTest(); }
     private static boolean panelTest() { return MODE.equals("panels") || nearView(); }
     private boolean panelView;
     private static final boolean REVERSE = metroTest() && Boolean.getBoolean("slopium.factoryReverse");
     private void profile(boolean city) throws Exception {
+        // Changing worker count rebuilds the renderer and repopulates Flywheel.
+        // Keep workers fixed inside the timed urban A/B/A and isolate the tick path.
+        if (MODE.equals("urban") && (phase == 1 || phase == 2)) {
+            var type = Class.forName("dev.slopium.client.SlopiumConfig");
+            type.getField("batchCreateTicks").setBoolean(type.getMethod("get").invoke(null), city);
+            Class.forName("dev.slopium.client.Slopium")
+                .getMethod("refreshOptions",boolean.class,boolean.class,boolean.class).invoke(null,false,false,false);
+            return;
+        }
         var dispatcher = net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher();
         String action = city ? "city" : "restore";
         if (dispatcher.execute("slopium factory " + action, net.neoforged.neoforge.client.ClientCommandHandler.getSource()) != 1)
@@ -244,6 +253,10 @@ public final class FactoryBenchmark {
                 level.setBlock(pos, state, 2);
                 var tag = data.copy();
                 tag.putBoolean("Restocker",false);
+                if (MODE.equals("urban") && z % 3 == 0) {
+                    var item = y % 2 == 0 ? net.minecraft.world.item.Items.CHEST : net.minecraft.world.item.Items.OAK_STAIRS;
+                    tag.getCompound("top_left").put("Filter", new net.minecraft.world.item.ItemStack(item).save(level.registryAccess()));
+                }
                 var links = new ListTag();
                 for (int i=1;i<=6;i++) {
                     var from = new CompoundTag();
@@ -264,14 +277,17 @@ public final class FactoryBenchmark {
         // The isolated 25th conveyor has no connections and no source in the original file.
         level.setBlock(ORIGIN.offset(9,11,40), BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:creative_motor"))
             .defaultBlockState().setValue(BlockStateProperties.FACING, net.minecraft.core.Direction.DOWN), 3);
-        if (MODE.equals("district")) {
+        if ((MODE.equals("district") || MODE.equals("urban"))) {
             // Four powered banks under factory04, 192 independent rows. The fixture
             // lets Create propagate rotation. No synthetic speeds or simulated ticks.
             var shaft = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:shaft"))
                 .defaultBlockState().setValue(BlockStateProperties.AXIS, net.minecraft.core.Direction.Axis.X);
             var motor = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:creative_motor"))
                 .defaultBlockState().setValue(BlockStateProperties.FACING, net.minecraft.core.Direction.EAST);
-            for (int y : new int[]{56,60,64,66}) for (int z=100;z<148;z++) {
+            // The higher panel camera sees fewer sections below y=64.
+            int[] heights = MODE.equals("urban") ? new int[]{64,65,66,67,68,96,97,98,99,100,101} : new int[]{56,60,64,66};
+            // Six shorter banks north of factory04 (its first Z is 102).
+            for (int y : heights) for (int z = y >= 96 ? 84 : 100; z < (y >= 96 ? 100 : 148); z++) {
                 for (int x=24;x<88;x++) {
                     var p = new BlockPos(x,y,z);
                     level.setBlock(p,shaft,2 | 16 | 64);
@@ -281,6 +297,13 @@ public final class FactoryBenchmark {
             }
         }
         LOG.info("FACTORY placed {} kinetics", machines.size());
+    }
+
+    private static void verifyResolution(Minecraft mc) {
+        if (!MODE.equals("urban")) return;
+        var target = mc.getMainRenderTarget();
+        if (target.width != 2560 || target.height != 1385)
+            throw new AssertionError("Invalid urban benchmark resolution " + target.width + "x" + target.height);
     }
 
     private void frame(RenderFrameEvent.Post event) {
@@ -301,6 +324,7 @@ public final class FactoryBenchmark {
             }
             if (!measuring) {
                 if (now - warmup < (phase == 0 ? 55L : metroTest() ? 12L : 6L) * 1_000_000_000L) return;
+                verifyResolution(mc);
                 inspect(mc);
                 if (MODE.equals("telemetry") || ((nearView() || metroTest()) && phase == 0)) {
                     var dispatcher=net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher();
@@ -339,6 +363,7 @@ public final class FactoryBenchmark {
             renderCost += now-renderStart;
             if (load != null) load.sample(now,times.size(),tickCost,renderCost,gpuSpan,stages);
             last = now;
+            verifyResolution(mc);
             long seconds = metroTest() ? 20 : 10;
             if (phase == 2) {
                 if (Boolean.getBoolean("slopium.factorySustained")) seconds = 120;
@@ -414,7 +439,7 @@ public final class FactoryBenchmark {
             LOG.info("FACTORY panel active links={}",links);
             if (links != 648 || !panelView) throw new AssertionError("Incomplete panel wall");
         }
-        if (MODE.equals("district") && (running.getOrDefault("create:shaft",0) < 12288 + 153
+        if ((MODE.equals("district") || MODE.equals("urban")) && (running.getOrDefault("create:shaft",0) < (MODE.equals("urban") ? 21504 : 12288) + 153
                 || storage.getAllVisuals().size() < 11500))
             throw new AssertionError("Incomplete district load");
         if (running.getOrDefault("create:mechanical_drill",0) != 196 || running.getOrDefault("create:belt",0) != 1415

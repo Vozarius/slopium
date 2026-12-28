@@ -30,20 +30,43 @@ public final class PanelLod {
     public static boolean icons(FactoryPanelBlockEntity board, PoseStack pose, MultiBufferSource buffers, int light) {
         if (!FactoryDetailControl.far(board,2)) return false;
         var mc = Minecraft.getInstance();
+        // Validate the entire board before emitting vertices. A single fallback
+        // must never draw earlier slots twice. Four slots, no per-board array.
+        TextureAtlasSprite tl = null, tr = null, bl = null, br = null;
+        for (var panel : board.panels.values()) {
+            if (!panel.isActive()) continue;
+            var stack = panel.getFilter();
+            if (stack.isEmpty()) continue;
+            if (stack.hasFoil() || stack.getItem() instanceof net.minecraft.world.item.BlockItem) return false;
+            var model = mc.getItemRenderer().getModel(stack,board.getLevel(),null,0);
+            if (model.isGui3d() || model.isCustomRenderer()) return false;
+            var sprite = model.getParticleIcon();
+            if (sprite == null || sprite.contents().name().equals(
+                    net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation())) return false;
+            switch (panel.slot) {
+                case TOP_LEFT -> tl = sprite;
+                case TOP_RIGHT -> tr = sprite;
+                case BOTTOM_LEFT -> bl = sprite;
+                case BOTTOM_RIGHT -> br = sprite;
+                default -> { return false; }
+            }
+        }
         orient(pose,board.getBlockState());
         try {
             var out = buffers.getBuffer(RenderType.cutoutMipped());
-            for (var panel : board.panels.values()) {
-                if (!panel.isActive()) continue;
-                var stack = panel.getFilter();
-                if (stack.isEmpty()) continue;
-                var sprite = mc.getItemRenderer().getModel(stack,board.getLevel(),null,0).getParticleIcon();
-                float x=.25f+.5f*panel.slot.xOffset, z=.25f+.5f*panel.slot.yOffset;
-                quad(out,pose.last(),sprite,x-.15f,z-.15f,x+.15f,z+.15f,.155f,-1,light);
-                Telemetry.panelIcon();
-            }
+            icon(out, pose.last(), tl, .75f, .75f, light);
+            icon(out, pose.last(), tr, .25f, .75f, light);
+            icon(out, pose.last(), bl, .75f, .25f, light);
+            icon(out, pose.last(), br, .25f, .25f, light);
         } finally { pose.popPose(); }
         return true;
+    }
+
+    private static void icon(VertexConsumer out, PoseStack.Pose pose, TextureAtlasSprite sprite,
+                             float x, float z, int light) {
+        if (sprite == null) return;
+        quad(out,pose,sprite,x-.128f,z-.128f,x+.128f,z+.128f,.155f,-1,light);
+        Telemetry.panelIcon();
     }
 
     public static boolean line(FactoryPanelBehaviour panel, FactoryPanelConnection link, PoseStack pose,
@@ -57,7 +80,16 @@ public final class PanelLod {
         var path=link.getPath(panel.getWorld(),state,panel.getPanelPosition());
         if (path.isEmpty()) return true;
         var sprite=mc.getBlockRenderer().getBlockModel(Blocks.WHITE_CONCRETE.defaultBlockState()).getParticleIcon();
-        int color=0xff000000 | panel.getIngredientStatusColor();
+        int status = panel.getIngredientStatusColor();
+        int color = 0xff000000 | status;
+        // Put overlapping status colours on distinct planes. Unmet demand wins.
+        float depth = .012f + .002f * switch (status) {
+            case 0x888898 -> 0;
+            case 0x9EFF7F -> 1;
+            case 0x22AFAF -> 2;
+            case 0x5B3B3B -> 3;
+            default -> 4;
+        };
         float x=.25f+.5f*panel.slot.xOffset, z=.25f+.5f*panel.slot.yOffset;
         orient(pose,state);
         try {
@@ -69,7 +101,7 @@ public final class PanelLod {
                 while (end<path.size() && path.get(end)==dir) end++;
                 float x1=x+dir.getStepX()*(end-i)*.5f, z1=z+dir.getStepZ()*(end-i)*.5f;
                 quad(out,pose.last(),sprite,Math.min(x,x1)-.022f,Math.min(z,z1)-.022f,
-                    Math.max(x,x1)+.022f,Math.max(z,z1)+.022f,.012f+(dir.getStepX()==0?.001f:0),color,light);
+                    Math.max(x,x1)+.022f,Math.max(z,z1)+.022f,depth+(dir.getStepX()==0?.001f:0),color,light);
                 x=x1; z=z1; i=end; runs++;
             }
             Telemetry.panelRuns(path.size(),runs);

@@ -85,6 +85,7 @@ public final class SlopiumConfig {
     public int particleRenderDistance = 64;
     public volatile boolean factoryConnectionRange = false;
     public volatile boolean panelLod;
+    public volatile boolean batchCreateTicks;
     public int factoryConnectionDistance = 24;
     public volatile boolean factoryBulbRange = false;
     public int factoryBulbDistance = 32;
@@ -124,7 +125,7 @@ public final class SlopiumConfig {
         createVisualInterval = 4;
         distanceCreateTicks = true;
         freezeCreateClientTicks = throttleHiddenCreate = occludeCreateTicks = tickAnyBlock = false;
-        panelLod = budgetXaeroWriter = spatialCulling = cityCadence = false;
+        batchCreateTicks = panelLod = budgetXaeroWriter = spatialCulling = cityCadence = false;
         createTickDistance = 8;
         createTickInterval = 5;
         cacheParticleLight = particleBudget = true;
@@ -147,7 +148,8 @@ public final class SlopiumConfig {
         visibleSections = gpuGlassCulling = false;
         factoryConnectionRange = factoryItemRange = factoryBulbRange = true;
         // Optional: dense offscreen cells only. A mostly visible wall costs more tests than it saves.
-        panelLod = true;
+        limitMeshWorkers = true;
+        batchCreateTicks = panelLod = true;
         factoryConnectionDistance = 8;
         factoryItemDistance = 14;
         factoryBulbDistance = Math.min(factoryBulbDistance, 8);

@@ -13,7 +13,7 @@ public final class CreateDistanceControl {
     private record Batch(net.minecraft.client.multiplayer.ClientLevel world, long tick,
                          net.minecraft.world.phys.Vec3 eye, net.minecraft.world.phys.Vec3 player,
                          net.minecraft.core.BlockPos target, double radiusSq, boolean city,
-                         int interval, int grace, boolean diagnostics, Column column) {}
+                         int interval, int grace, boolean diagnostics, boolean direct, Column column) {}
 
     private static Batch current;
 
@@ -50,7 +50,7 @@ public final class CreateDistanceControl {
         var target = client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit ? hit.getBlockPos() : null;
         return new Batch(world,world.getGameTime(),client.gameRenderer.getMainCamera().getPosition(),
             client.player.position(),target,radius*radius,c.cityCadence,c.createTickInterval,
-            TickGate.grace(c.cityCadence,c.createTickInterval,c.hiddenGraceTicks),c.diagnostics,new Column());
+            TickGate.grace(c.cityCadence,c.createTickInterval,c.hiddenGraceTicks),c.diagnostics,c.batchCreateTicks,new Column());
     }
 
     public static void end() { current = null; }
@@ -62,13 +62,24 @@ public final class CreateDistanceControl {
         if (!(be.getLevel() instanceof net.minecraft.client.multiplayer.ClientLevel level)) return false;
         Batch batch = current;
         if (batch == null || batch.world != level) batch = snapshot(level,c);
+        return evaluate(be,batch);
+    }
+
+    /** -1 delegates to the legacy path for other worlds, configs and nested passes. */
+    public static int decision(BlockEntity be) {
+        Batch batch = current;
+        if (batch == null || !batch.direct || batch.world != be.getLevel()) return -1;
+        return ProcessedBlocks.allows(be) && evaluate(be,batch) ? 1 : 0;
+    }
+
+    private static boolean evaluate(BlockEntity be, Batch batch) {
         var tracked = (TrackedBlockEntity) be;
         var pos = be.getBlockPos();
         double distanceSq;
         if (batch == null || ((SmartBlockEntity) be).isVirtual() || !((CreateState) be).slopium$initialized()
                 || (distanceSq = pos.distToCenterSqr(batch.eye)) <= batch.radiusSq
                 || pos.distToCenterSqr(batch.player) <= 64.0 || pos.equals(batch.target)
-                || batch.column.protects(level, pos)) {
+                || batch.column.protects(batch.world, pos)) {
             tracked.slopium$resetHiddenState();
             return false;
         }

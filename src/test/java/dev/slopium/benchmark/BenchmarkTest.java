@@ -20,7 +20,7 @@ class BenchmarkTest {
         c.applyCityProfile();
         assertTrue(c.factoryConnectionRange && c.factoryItemRange && c.factoryBulbRange);
         assertFalse(c.spatialCulling);
-        assertTrue(c.panelLod);
+        assertTrue(c.panelLod && c.batchCreateTicks && c.limitMeshWorkers);
         assertEquals(8, c.factoryConnectionDistance);
         assertEquals(14, c.factoryItemDistance);
         assertEquals(4, c.createTickDistance);
@@ -36,7 +36,29 @@ class BenchmarkTest {
         assertFalse(c.occludeCreateTicks || c.throttleHiddenCreate || c.freezeCreateClientTicks);
         assertEquals(dev.slopium.framegen.FrameGenerationMode.OFF, c.frameGenerationMode);
         c.applyFactoryProfile();
-        assertFalse(c.cityCadence || c.spatialCulling || c.budgetXaeroWriter || c.panelLod);
+        assertFalse(c.cityCadence || c.spatialCulling || c.budgetXaeroWriter || c.panelLod || c.batchCreateTicks);
+    }
+
+    @Test void beta26SettingsOptInOnlyOnReapplyAndRestoreUnchanged() {
+        var gson = new Gson();
+        String old = """
+            {"panelLod":true,"cityCadence":true,"limitMeshWorkers":false,
+             "createTickInterval":20,"factoryItemDistance":14,"factoryConnectionDistance":8}
+            """;
+        var config = gson.fromJson(old, SlopiumConfig.class);
+        assertFalse(config.batchCreateTicks || config.limitMeshWorkers);
+        var saved = gson.toJson(config);
+        config.applyCityProfile();
+        assertTrue(config.batchCreateTicks && config.limitMeshWorkers);
+        assertEquals(20, config.createTickInterval);
+        assertEquals(14, config.factoryItemDistance);
+        assertEquals(8, config.factoryConnectionDistance);
+        var once = gson.toJson(config);
+        config.applyCityProfile();
+        assertEquals(once, gson.toJson(config));
+        var restored = gson.fromJson(saved, SlopiumConfig.class);
+        assertTrue(restored.panelLod && restored.cityCadence);
+        assertFalse(restored.limitMeshWorkers || restored.batchCreateTicks);
     }
 
     @Test void factoryProfilePreservesMachineryAndUsesRealFrames() {
