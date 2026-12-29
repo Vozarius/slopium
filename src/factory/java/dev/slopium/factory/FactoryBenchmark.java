@@ -78,6 +78,9 @@ public final class FactoryBenchmark {
     }
     private volatile Throwable failure;
     private long warmup, start, last, firstTick;
+    private long nextReadinessCheck;
+    private boolean ready;
+    private static final boolean WAIT_FOR_CHUNKS = Boolean.getBoolean("slopium.factoryReady");
     private int phase;
     private final List<Double> times = new ArrayList<>();
     private Recording recording;
@@ -151,15 +154,22 @@ public final class FactoryBenchmark {
                 mc.screen,mc.getOverlay(),placed,phase,ticks);
             lastProgress = System.nanoTime();
         }
+        // A release notification can replace the title before the overlay closes.
+        // Never install updates or touch the player's profile from the fixture.
+        if (triple() && !started && mc.level == null && mc.getOverlay() == null && mc.screen != null
+                && mc.screen.getClass().getName().equals("xaero.lib.client.gui.GuiUpdateAll")
+                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-30")) {
+            mc.setScreen(new TitleScreen());
+        }
         if (!started && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
             started = true;
-            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE)
+            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-30" : ""))
                 || ModList.get().isLoaded("slopium") == MODE.equals("baseline")) throw new AssertionError("Wrong profile");
             if (!MODE.equals("baseline") && !cityTest() && !panelTest()) configure();
             mc.options.pauseOnLostFocus = false;
             mc.options.enableVsync().set(false);
             mc.options.framerateLimit().set(260);
-            mc.options.renderDistance().set(10);
+            mc.options.renderDistance().set(triple() ? 32 : 10);
             mc.options.simulationDistance().set(8);
             mc.options.bobView().set(false);
             mc.options.hideGui = true;
@@ -359,7 +369,7 @@ public final class FactoryBenchmark {
             timing=false;
         }
         if (failure != null) throw new AssertionError("Factory placement failed", failure);
-        if (System.currentTimeMillis() - id > (triple() ? 900000 : 450000)) throw new AssertionError("Factory timeout");
+        if (System.currentTimeMillis() - id > (triple() && WAIT_FOR_CHUNKS ? 1800000 : triple() ? 900000 : 450000)) throw new AssertionError("Factory timeout");
         Minecraft mc = Minecraft.getInstance();
         if (!placed || mc.player == null || mc.level == null || mc.screen != benchmarkScreen || mc.getOverlay() != null) return;
         try {
@@ -375,7 +385,29 @@ public final class FactoryBenchmark {
                     mc.setScreen(benchmarkScreen);
                 }
                 if (now - warmup < (phase == 0 ? 55L : metroTest() ? 12L : 6L) * 1_000_000_000L) return;
+                if (triple() && WAIT_FOR_CHUNKS && !ready) {
+                    if (now < nextReadinessCheck) return;
+                    nextReadinessCheck = now + 10_000_000_000L;
+                    // Passive check only. Never request chunks or change the server distances.
+                    var center = mc.player.chunkPosition();
+                    int missing = 0;
+                    for (int dx = -31; dx <= 31; dx++) for (int dz = -31; dz <= 31; dz++)
+                        if (dx * dx + dz * dz <= 31 * 31 && !mc.level.getChunkSource().hasChunk(center.x+dx,center.z+dz)) missing++;
+                    LOG.info("FACTORY readiness loaded={} missingInterior={}",
+                        mc.level.getChunkSource().getLoadedChunksCount(),missing);
+                    if (missing > 0) return;
+                    ready = true;
+                    warmup = now;
+                    return;
+                }
                 verifyResolution(mc);
+                if (triple()) {
+                    int view = mc.options.getEffectiveRenderDistance();
+                    String dh = Files.readString(Path.of("config/DistantHorizons.toml"));
+                    boolean lod = dh.lines().anyMatch(line -> line.trim().equals("lodChunkRenderDistanceRadius = 256"));
+                    LOG.info("FACTORY view={} dh256={} loaded={}", view, lod, mc.level.getChunkSource().getLoadedChunksCount());
+                    if (view != 32 || !lod) throw new AssertionError("Expected 32/256");
+                }
                 inspect(mc);
                 if (MODE.equals("telemetry") || ((nearView() || metroTest()) && phase == 0)) {
                     var dispatcher=net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher();
@@ -384,7 +416,7 @@ public final class FactoryBenchmark {
                             net.neoforged.neoforge.client.ClientCommandHandler.getSource())!=1)
                         throw new AssertionError("Telemetry failed: "+action);
                 }
-                if (Boolean.getBoolean("slopium.factoryJfr") && phase == 2) {
+                if (Boolean.getBoolean("slopium.factoryJfr") && (triple() || phase == 2)) {
                     recording = new Recording();
                     recording.enable("jdk.ExecutionSample").withPeriod(java.time.Duration.ofMillis(4));
                     recording.enable("jdk.NativeMethodSample").withPeriod(java.time.Duration.ofMillis(10));

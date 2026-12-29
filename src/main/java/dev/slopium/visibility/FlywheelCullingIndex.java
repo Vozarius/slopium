@@ -26,7 +26,7 @@ public final class FlywheelCullingIndex {
     private net.minecraft.world.phys.Vec3 lastEye;
     private long lastCamera=Long.MIN_VALUE,lastGeometry=Long.MIN_VALUE;
     private int supported;
-    private boolean nativeDepth, gpuModels;
+    private boolean nativeDepth, gpuModels, sharedAnimationProof, cameraDependentPass;
 
     private static final class Entry {
         Visual stored;
@@ -102,6 +102,11 @@ public final class FlywheelCullingIndex {
         var c=SlopiumConfig.get();
         this.nativeDepth=nativeDepth;
         gpuModels=c.enabled && ProcessedBlocks.all() && c.occludeFlywheel && nativeDepth && (!c.flywheelAnyBlock||GpuGlassDepth.available());
+        sharedAnimationProof=c.occludeFlywheel && !gpuModels && c.animationAnyBlock==c.flywheelAnyBlock;
+        // Indirect draws already clip on the GPU. When animation shares the
+        // wall proof, neither decision consumes a second CPU frustum test.
+        cameraDependentPass=c.cameraCulling && (!nativeDepth ||
+            (c.occludeCreateAnimations && !c.freezeCreateAnimations && !sharedAnimationProof));
         SlopiumStats.flywheelNativeDepth=nativeDepth;
         SlopiumStats.flywheelGpuModels=gpuModels;
         boolean active=c.enabled&&(c.disableFlywheelRendering||(c.occludeFlywheel&&!gpuModels)||c.occludeCreateAnimations||c.freezeCreateAnimations||(c.cameraCulling&&!nativeDepth));
@@ -131,7 +136,7 @@ public final class FlywheelCullingIndex {
             boolean sceneChanged=!eye.equals(lastEye)||geometry!=lastGeometry;
             boolean needsReveal=(!c.disableFlywheelRendering&&((c.occludeFlywheel&&!gpuModels)||(c.cameraCulling&&!nativeDepth)))
                 ||(c.occludeCreateAnimations&&!c.freezeCreateAnimations);
-            if(needsReveal&&(sceneChanged||camera!=lastCamera)){
+            if(needsReveal&&(sceneChanged||(cameraDependentPass&&camera!=lastCamera))){
                 var it=altered.iterator();
                 while(it.hasNext()){
                     Entry e=it.next();
@@ -190,7 +195,7 @@ public final class FlywheelCullingIndex {
                 || SableGuard.protects(mc.level,e.block.getBlockPos())) {
             restore(e);if(!reveal)altered.remove(e);e.reason="protected world / virtual block";return;
         }
-        boolean outside=c.cameraCulling&&(!nativeDepth||c.occludeCreateAnimations)&&CreateWallControl.outsideCamera(e.block);
+        boolean outside=cameraDependentPass && CreateWallControl.outsideCamera(e.block);
         e.cameraDependent=outside;
         Boolean hidden=c.disableFlywheelRendering?Boolean.TRUE:outside&&!nativeDepth?Boolean.TRUE:c.occludeFlywheel&&!gpuModels?CreateWallControl.modelDecision(e.block,c.flywheelAnyBlock,false):Boolean.FALSE;
         final Boolean paused;
@@ -200,7 +205,7 @@ public final class FlywheelCullingIndex {
                 && !SableGuard.protects(mc.level,e.block.getBlockPos());
         } else if(c.occludeCreateAnimations) {
             // Preserve null (deferred). Mixing primitive boolean and Boolean in a ternary unboxes it.
-            paused=c.occludeFlywheel&&!gpuModels&&c.animationAnyBlock==c.flywheelAnyBlock
+            paused=sharedAnimationProof
                 ?hidden:CreateWallControl.modelDecision(e.block,c.animationAnyBlock,c.cameraCulling);
         } else { paused=Boolean.FALSE; }
         e.checked=frame;

@@ -18,15 +18,14 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 public final class BeltDraw {
     private BeltDraw() {}
 
-    public static boolean empty(BlockEntity be) {
+    public static boolean empty(BlockEntity be, Object renderer) {
         if (!(be.getClass() == BeltBlockEntity.class || be instanceof BeltTunnelBlockEntity
                 || be instanceof FunnelBlockEntity) || !ProcessedBlocks.allows(be)) return false;
         var smart = (SmartBlockEntity) be;
         var mc = Minecraft.getInstance();
         if (mc.level == null || smart.getLevel() != mc.level || smart.isVirtual()
-                || SableGuard.protects(mc.level, be.getBlockPos()) || !VisualizationManager.supportsVisualization(mc.level))
+                || !VisualizationManager.supportsVisualization(mc.level))
             return false;
-        var renderer = mc.getBlockEntityRenderDispatcher().getRenderer(be);
         if (renderer == null) return false;
         if (be instanceof BeltTunnelBlockEntity && renderer.getClass().equals(BeltTunnelRenderer.class)
                 || be instanceof FunnelBlockEntity && renderer.getClass().equals(FunnelRenderer.class)) {

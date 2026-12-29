@@ -15,7 +15,16 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "net.minecraft.world.level.chunk.LevelChunk$BoundTickingBlockEntity")
-public abstract class BoundTickingBlockEntityMixin {
+public abstract class BoundTickingBlockEntityMixin implements dev.slopium.visibility.FixedClientTicker {
+    @Override public net.minecraft.core.BlockPos slopium$fixedPosition() {
+        if (!slopium$create || blockEntity.getLevel() == null || !blockEntity.getLevel().isClientSide
+                || blockEntity.getBlockPos().getClass() != net.minecraft.core.BlockPos.class
+                || !dev.slopium.visibility.FixedClientTicker.VANILLA_POSITION.get(blockEntity.getClass())
+                || ((com.simibubi.create.foundation.blockEntity.SmartBlockEntity)blockEntity).isVirtual()
+                || dev.slopium.visibility.SableGuard.protects(blockEntity.getLevel(),blockEntity.getBlockPos())) return null;
+        return blockEntity.getBlockPos();
+    }
+
     @Shadow @Final private BlockEntity blockEntity;
     @Unique private boolean slopium$eligible;
     @Unique private boolean slopium$create;

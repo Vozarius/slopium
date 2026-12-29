@@ -8,6 +8,8 @@
     "SodiumDynamicLightsMixin",
     "BlockEntityStateMixin",
     "BoundTickingBlockEntityMixin",
+    "EntityCullingSnapshotMixin",
+    "ClientTickerPositionMixin",
     "SmartBlockEntityMixin",
     "LevelRendererAccessor",
     "BreakingOverlayMixin",

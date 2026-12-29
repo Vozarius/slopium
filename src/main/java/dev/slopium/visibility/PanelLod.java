@@ -125,7 +125,7 @@ public final class PanelLod {
                 while (end<path.size() && path.get(end)==dir) end++;
                 float x1=x+dir.getStepX()*(end-i)*.5f, z1=z+dir.getStepZ()*(end-i)*.5f;
                 quad(out,pose.last(),sprite,Math.min(x,x1)-.022f,Math.min(z,z1)-.022f,
-                    Math.max(x,x1)+.022f,Math.max(z,z1)+.022f,depth+(dir.getStepX()==0?.0005f:0),color,net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+                    Math.max(x,x1)+.022f,Math.max(z,z1)+.022f,depth+(dir.getStepX()==0?.0005f:0),color,light);
                 x=x1; z=z1; i=end; runs++;
             }
             Telemetry.panelRuns(path.size(),runs);

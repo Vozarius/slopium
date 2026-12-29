@@ -47,20 +47,20 @@ public abstract class SodiumBlockEntityBudgetMixin {
             BlockEntityRenderDispatcher dispatcher, BlockEntity be, LocalPlayer player, LocalBooleanRef glowing, CallbackInfo ci) {
         var c = SlopiumConfig.get();
         if (!c.enabled) return;
-        // Reject out-of-range bounds before allocating visibility work for this pass.
-        if (c.limitBlockEntityRendering && be.getLevel() != null
+        boolean belts = c.cameraCulling && dev.slopium.client.Slopium.createAvailable();
+        if ((c.limitBlockEntityRendering || belts) && be.getLevel() != null
                 && !SableGuard.protects(be.getLevel(), be.getBlockPos())) {
             var renderer = dispatcher.getRenderer(be);
-            if (renderer != null && RenderBudget.outside(renderer.getRenderBoundingBox(be), x, y, z,
-                    RenderBudget.radius(c.blockEntityRenderDistance))) {
+            if (c.limitBlockEntityRendering && renderer != null
+                    && RenderBudget.outside(renderer.getRenderBoundingBox(be), x, y, z,
+                        RenderBudget.radius(c.blockEntityRenderDistance))) {
                 if (c.diagnostics) SlopiumStats.blockEntityDrawsSkipped++;
                 ci.cancel(); return;
             }
-        }
-        // Sodium's ordinary BE pass never consumes the GPU terrain/instance mask.
-        if (c.cameraCulling && dev.slopium.client.Slopium.createAvailable()
-                && dev.slopium.visibility.BeltDraw.empty(be)) {
-            ci.cancel(); return;
+            // Reuse the same dispatcher lookup and Sable check for the belt pass.
+            if (belts && dev.slopium.visibility.BeltDraw.empty(be,renderer)) {
+                ci.cancel(); return;
+            }
         }
         // A stale centre ray alone cannot hide a moving arm or a long conveyor.
         if ((c.hideAllCreateModels && dev.slopium.visibility.ProcessedBlocks.allows(be)
