@@ -31,6 +31,7 @@ public final class Slopium {
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) -> {
             dev.slopium.benchmark.PerformanceAnalysis.cancel("logout");
             dev.slopium.framegen.FrameGeneration.release();
+            GeometryStream.release();
             dev.slopium.visibility.GpuSections.release();
             dev.slopium.visibility.PackedMeshCache.INSTANCE.clear();
             if(loaded("flywheel")) dev.slopium.visibility.GpuGlassDepth.release();

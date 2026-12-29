@@ -18,13 +18,16 @@ public abstract class ClientTickerPositionMixin {
     @org.spongepowered.asm.mixin.Shadow private TickingBlockEntity ticker;
     @Unique private BlockPos slopium$fixed;
     @Unique private BlockEntity slopium$owner;
+    @Unique private dev.slopium.visibility.TickGate slopium$gate;
 
     // Vanilla stores a final immutable BlockPos. Invalidate even on the null ticker.
     @Inject(method={"<init>","rebind"},at=@At("RETURN"))
     private void slopium$bind(CallbackInfo ci) {
         FixedClientTicker bound = ticker instanceof FixedClientTicker fixed ? fixed : null;
         slopium$owner = bound == null ? null : bound.slopium$clientOwner();
-        slopium$fixed = slopium$owner == null ? null : bound.slopium$fixedPosition();
+        slopium$fixed = bound == null ? null : bound.slopium$fixedPosition();
+        slopium$gate = slopium$fixed == null || slopium$owner == null ? null :
+            ((dev.slopium.visibility.TrackedBlockEntity)slopium$owner).slopium$tickGate();
     }
 
     // After vanilla removal, tick-rate and world checks, including outer mod hooks.
@@ -32,7 +35,7 @@ public abstract class ClientTickerPositionMixin {
     @WrapWithCondition(method="tick", at=@At(value="INVOKE",
         target="Lnet/minecraft/world/level/block/entity/TickingBlockEntity;tick()V"))
     private boolean slopium$due(TickingBlockEntity ticker) {
-        return slopium$owner == null || !dev.slopium.visibility.CreateDistanceControl.defer(slopium$owner);
+        return slopium$owner == null || !dev.slopium.visibility.CreateDistanceControl.defer(slopium$owner,slopium$fixed,slopium$gate);
     }
 
     @WrapOperation(method="getPos",at=@At(value="INVOKE",
@@ -40,8 +43,8 @@ public abstract class ClientTickerPositionMixin {
     private BlockPos slopium$position(TickingBlockEntity ticker, Operation<BlockPos> original) {
         // BoundTickingBlockEntity.getPos() delegates to its final owner.
         // Keep dynamic accessors live without chasing the bound ticker again.
-        if (slopium$owner == null || !dev.slopium.client.SlopiumConfig.get().enabled)
-            return original.call(ticker);
-        return slopium$fixed != null ? slopium$fixed : slopium$owner.getBlockPos();
+        if ((slopium$owner!=null || slopium$fixed!=null) && dev.slopium.client.SlopiumConfig.get().enabled)
+            return slopium$fixed!=null ? slopium$fixed : slopium$owner.getBlockPos();
+        return original.call(ticker);
     }
 }

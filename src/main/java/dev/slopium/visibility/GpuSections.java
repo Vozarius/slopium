@@ -73,13 +73,14 @@ public final class GpuSections {
     public static void before(ChunkRenderMatrices matrices,ChunkRenderListIterable lists,TerrainRenderPass pass,CameraTransform camera,Consumer<TerrainRenderPass> render){
         if(prepass)return;
         if(!requested()){ready=false;state="off";return;}
+        if(Slopium.loaded("iris")||Slopium.loaded("oculus")){ready=false;state="unsupported renderer: visible";return;}
         var target=Minecraft.getInstance().getMainRenderTarget();
         boolean same=world==Minecraft.getInstance().level&&capturedView.equals(matrices.modelView())&&capturedProjection.equals(matrices.projection())&&eyeX==camera.x&&eyeY==camera.y&&eyeZ==camera.z&&capturedPolicy==policy()&&width==target.width&&height==target.height;
         if(glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING)!=target.frameBufferId){ready=false;state="custom framebuffer: visible";return;}
         if(frame==Slopium.frame()&&ready&&same)return;
         frame=Slopium.frame();ready=false;
         if(pass!=DefaultTerrainRenderPasses.SOLID){state="missing solid entry: visible";return;}
-        if(!supported()||Slopium.loaded("iris")||Slopium.loaded("oculus")){state="unsupported renderer: visible";return;}
+        if(!supported()){state="unsupported renderer: visible";return;}
         if(failed==Slopium.configRevision()){state="GPU error: visible";return;}
         var mc=Minecraft.getInstance();var main=mc.getMainRenderTarget();
         if(glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId||glGetInteger(GL_SAMPLES)>0){state="custom framebuffer / MSAA: visible";return;}

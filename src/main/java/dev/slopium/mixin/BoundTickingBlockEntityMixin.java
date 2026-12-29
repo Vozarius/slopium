@@ -26,10 +26,10 @@ public abstract class BoundTickingBlockEntityMixin implements dev.slopium.visibi
     }
 
     @Override public net.minecraft.core.BlockPos slopium$fixedPosition() {
-        if (!slopium$create || blockEntity.getLevel() == null || !blockEntity.getLevel().isClientSide
+        if (blockEntity.getLevel() == null || !blockEntity.getLevel().isClientSide
                 || blockEntity.getBlockPos().getClass() != net.minecraft.core.BlockPos.class
                 || !dev.slopium.visibility.FixedClientTicker.VANILLA_POSITION.get(blockEntity.getClass())
-                || ((com.simibubi.create.foundation.blockEntity.SmartBlockEntity)blockEntity).isVirtual()
+                || (blockEntity instanceof com.simibubi.create.foundation.blockEntity.SmartBlockEntity smart && smart.isVirtual())
                 || dev.slopium.visibility.SableGuard.protects(blockEntity.getLevel(),blockEntity.getBlockPos())) return null;
         return blockEntity.getBlockPos();
     }

@@ -32,8 +32,13 @@ public final class UploadTrial implements AutoCloseable {
 
     UploadTrial(int phase) throws ReflectiveOperationException {
         this.phase = phase;
-        config = Class.forName("net.raphimc.immediatelyfast.ImmediatelyFast").getField("runtimeConfig").get(null);
-        flag = config.getClass().getField("fast_buffer_upload");
+        if (Boolean.getBoolean("slopium.factoryStream")) {
+            config = null;
+            flag = Class.forName("dev.slopium.client.GeometryStream").getField("enabled");
+        } else {
+            config = Class.forName("net.raphimc.immediatelyfast.ImmediatelyFast").getField("runtimeConfig").get(null);
+            flag = config.getClass().getField("fast_buffer_upload");
+        }
         original = flag.getBoolean(config);
         flag.setBoolean(config,FAST[0] ^ REVERSE);
         active = this;

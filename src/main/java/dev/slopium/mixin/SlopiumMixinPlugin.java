@@ -12,6 +12,19 @@ public final class SlopiumMixinPlugin implements IMixinConfigPlugin {
     @Override public void onLoad(String mixinPackage) {}
     @Override public String getRefMapperConfig() { return null; }
     @Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+        // Both depth passes are unavailable with these loaders, even with no pack selected.
+        // Leave Sodium's material bits and shaders and Flywheel's compute shader untouched.
+        switch (mixinClassName) {
+            case "dev.slopium.mixin.SectionMaterialMixin", "dev.slopium.mixin.SectionVertexMixin",
+                 "dev.slopium.mixin.SectionShaderMixin", "dev.slopium.mixin.FlywheelSectionShaderMixin",
+                 "dev.slopium.mixin.FlywheelSectionDispatchMixin" -> {
+                var mods = net.neoforged.fml.loading.LoadingModList.get();
+                if (mods != null && (mods.getModFileById("iris") != null || mods.getModFileById("oculus") != null)) {
+                    org.slf4j.LoggerFactory.getLogger("Slopium").info("Shader integration, skipping {}", mixinClassName);
+                    return false;
+                }
+            }
+        }
         if (!targetClassName.startsWith("net.minecraft.")) {
             try {
                 MixinService.getService().getBytecodeProvider().getClassNode(targetClassName);

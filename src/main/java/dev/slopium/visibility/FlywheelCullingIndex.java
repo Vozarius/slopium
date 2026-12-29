@@ -11,14 +11,20 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 /** Worker threads publish lifecycle events; only the render thread consumes and changes instances. */
 public final class FlywheelCullingIndex {
     private static final CullingWorkBudget BUDGET = new CullingWorkBudget(350_000,512,System::nanoTime);
+    private static final CullingWorkBudget RESERVE = new CullingWorkBudget(60_000,32,System::nanoTime);
     private record Change(Visual visual, boolean add) {}
     private final ConcurrentLinkedQueue<Change> changes = new ConcurrentLinkedQueue<>();
     private final IdentityHashMap<Visual,Entry> entries = new IdentityHashMap<>();
     private final IdentityHashMap<BlockEntity,Entry> byBlock = new IdentityHashMap<>();
     private final Set<Entry> altered = Collections.newSetFromMap(new IdentityHashMap<>());
-    private final NavigableSet<Entry> due = new TreeSet<>(Comparator.<Entry>comparingLong(e->e.next).thenComparingLong(e->e.order));
+    private final RecheckQueue<Entry> due = new RecheckQueue<>();
     private Iterator<Entry> restoring;
-    private long order;
+    private final WindowPlane window = new WindowPlane();
+    private final ArrayList<Entry> dense = new ArrayList<>();
+    private boolean windowChanged;
+    private int behindWindow;
+    private net.minecraft.core.BlockPos focus;
+    private net.minecraft.core.Direction.Axis normal;
     private Object world;
     private int policy=-1;
     private long selectionRevision=-1;
@@ -28,7 +34,7 @@ public final class FlywheelCullingIndex {
     private int supported;
     private boolean nativeDepth, gpuModels, sharedAnimationProof, cameraDependentPass;
 
-    private static final class Entry {
+    private static final class Entry extends RecheckQueue.Node<Entry> {
         Visual stored;
         BlockEntityVisual<?> visual;
         BlockEntity block;
@@ -36,7 +42,9 @@ public final class FlywheelCullingIndex {
         InstanceVisibility visibility;
         OwnedInstances owner;
         boolean alive=true, paused, supported, cameraDependent;
-        long next, order, checked=-1, validated=-1;
+        int slot=-1;
+        boolean window;
+        long checked=-1;
         String reason="not checked";
         Entry(Visual stored) { this.stored=stored; }
     }
@@ -67,13 +75,14 @@ public final class FlywheelCullingIndex {
         if(e.owner!=null)e.block=e.owner.block;
         if(e.block!=null)byBlock.put(e.block,e);
         if(e.owner!=null&&stored instanceof BlockEntityVisual<?> visual&&e.block!=null){
-            e.visual=visual;e.state=e.owner;e.supported=true;supported++;schedule(e,0);
+            e.visual=visual;e.state=e.owner;e.supported=true;supported++;due.add(e,0,RecheckQueue.Delay.NEW);
         } else
         if(inner instanceof BlockEntityVisual<?> visual && inner instanceof VisualOcclusionState state
                 && e.block!=null) {
             e.visual=visual; e.state=state; e.supported=true; supported++;
-            schedule(e,0);
+            due.add(e,0,RecheckQueue.Delay.NEW);
         }
+        if(e.supported) { e.slot=dense.size(); dense.add(e); }
         entries.put(stored,e);
         if(SlopiumConfig.get().diagnostics) {
             SlopiumStats.flywheelRegistered++;
@@ -84,14 +93,65 @@ public final class FlywheelCullingIndex {
     private void unregister(Visual stored) {
         Entry e=entries.remove(stored);
         if(e==null) return;
+        if(e.slot>=0) {
+            var tail=dense.removeLast();
+            if(tail!=e) { dense.set(e.slot,tail); tail.slot=e.slot; }
+        }
+        setWindow(e,false);
         e.alive=false;OwnedInstances.remove(stored);
         if(e.supported) due.remove(e);
         if(e.block!=null) byBlock.remove(e.block,e);
         if(e.supported) supported--;
         altered.remove(e); // Flywheel deleted these instances; never restore them.
     }
-    private void schedule(Entry e,long frame) { e.next=frame; e.order=order++; due.add(e); }
+    private void setWindow(Entry e, boolean hidden) {
+        if(e.window!=hidden) { behindWindow+=hidden?1:-1; e.window=hidden; }
+    }
+
+    // One shared projection for a nearby window. Retain the plane across a turn:
+    // looking away cannot by itself invalidate an occlusion proof.
+    private void focusWindow(Minecraft mc, net.minecraft.world.phys.Vec3 eye, boolean enabled) {
+        windowChanged=false;
+        if(!enabled || mc.level==null || mc.player==null || SableGuard.protects(mc.level,net.minecraft.core.BlockPos.containing(eye))) {
+            windowChanged=window.active();
+            window.clear(); focus=null;
+            return;
+        }
+        // The player's pick can end before the window. Probe only loaded cells, once
+        // per changed view and only on a miss, never once per mechanism.
+        var pick=mc.hitResult;
+        if ((pick==null || pick.getType()==net.minecraft.world.phys.HitResult.Type.MISS)
+                && (lastCamera!=VisibilityPool.cameraRevision() || lastGeometry!=WallOcclusion.epoch() || !eye.equals(lastEye))) {
+            var end=eye.add(new net.minecraft.world.phys.Vec3(mc.gameRenderer.getMainCamera().getLookVector()).scale(12));
+            pick=net.minecraft.world.level.BlockGetter.traverseBlocks(eye,end,mc.level,(level,pos)->{
+                if(!level.hasChunkAt(pos)) return net.minecraft.world.phys.BlockHitResult.miss(end,net.minecraft.core.Direction.UP,pos);
+                var state=level.getBlockState(pos);
+                if(state.isAir()) return null;
+                return state.getShape(level,pos).clip(eye,end,pos);
+            },level->null);
+        }
+        if(pick instanceof net.minecraft.world.phys.BlockHitResult hit
+                && hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK
+                && hit.getBlockPos().distToCenterSqr(eye)<=144) {
+            var state=mc.level.getBlockState(hit.getBlockPos());
+            if(!state.canOcclude() && !state.isAir() && state.getFluidState().isEmpty()) {
+                focus=hit.getBlockPos().immutable(); normal=hit.getDirection().getAxis();
+            }
+        }
+        if(focus==null || focus.distToCenterSqr(eye)>144) {
+            windowChanged=window.active();
+            window.clear(); focus=null;
+        } else windowChanged=window.update(mc.level,focus,normal,eye);
+    }
+
+    private boolean covered(Entry e, net.minecraft.world.phys.Vec3 eye) {
+        var pos=e.block.getBlockPos();
+        return window.active() && window.candidate(pos) && pos.distToCenterSqr(eye)<=128*128
+            && pos.distToCenterSqr(eye)>.0001 && window.covers(CreateWallControl.bounds(e.block));
+    }
+
     private void restore(Entry e) {
+        setWindow(e,false);
         if(e.visibility!=null) { e.visibility.restore(); e.visibility=null; }
         e.paused=false;e.cameraDependent=false;
         if(e.state!=null) e.state.slopium$setOccluded(false,Slopium.frame());
@@ -113,11 +173,13 @@ public final class FlywheelCullingIndex {
         if(!active && altered.isEmpty() && changes.isEmpty()) return;
         long started=System.nanoTime(), frame=Slopium.frame();
         BUDGET.begin(frame);
+        boolean reserved=false;
         var mc=Minecraft.getInstance();
         int nextPolicy=(c.enabled?1:0)|(c.occludeFlywheel?2:0)|(c.occludeCreateAnimations?4:0)|(c.freezeCreateAnimations?8:0)
             |(c.flywheelAnyBlock?16:0)|(c.animationAnyBlock?32:0)|(nativeDepth?64:0)|(gpuModels?128:0)|(c.cameraCulling?256:0)|(c.disableFlywheelRendering?512:0)|(c.visibleSections?1024:0);
         try {
             if(policy!=nextPolicy || world!=mc.level || selectionRevision!=ProcessedBlocks.revision()) {
+                focus=null;window.clear();
                 policy=nextPolicy;world=mc.level;selectionRevision=ProcessedBlocks.revision();
                 if(restoring==null && !altered.isEmpty()) restoring=altered.iterator();
             }
@@ -133,7 +195,10 @@ public final class FlywheelCullingIndex {
             // reuses one blocker per pool entry and never walks world voxels or waits for a ray budget.
             var eye=mc.gameRenderer.getMainCamera().getPosition();
             long camera=VisibilityPool.cameraRevision(),geometry=WallOcclusion.epoch();
-            boolean sceneChanged=!eye.equals(lastEye)||geometry!=lastGeometry;
+            boolean moved=!eye.equals(lastEye);
+            focusWindow(mc,eye,active && c.occludeFlywheel && c.flywheelAnyBlock && !gpuModels
+                && !c.disableFlywheelRendering && nativeDepth);
+            boolean sceneChanged=moved||windowChanged||geometry!=lastGeometry;
             boolean needsReveal=(!c.disableFlywheelRendering&&((c.occludeFlywheel&&!gpuModels)||(c.cameraCulling&&!nativeDepth)))
                 ||(c.occludeCreateAnimations&&!c.freezeCreateAnimations);
             if(needsReveal&&(sceneChanged||(cameraDependentPass&&camera!=lastCamera))){
@@ -143,16 +208,19 @@ public final class FlywheelCullingIndex {
                     if(!sceneChanged&&!e.cameraDependent)continue;
                     evaluate(e,c,frame,true);
                     if(e.visibility==null&&!e.paused)it.remove();
-                    // Keep its existing hide-queue slot. Revealing needs no TreeSet reordering.
+                    // Keep its existing hide-queue slot. Revealing needs no reordering.
                 }
             }
             lastEye=eye;lastCamera=camera;lastGeometry=geometry;
-            // Reserve work for existing entries even during bulk chunk loading.
-            for(int i=0;i<128 && !changes.isEmpty() && BUDGET.take();i++) {
+            // A moving camera may exhaust the time budget on mandatory reveals alone.
+            // Keep a small, separately bounded share for new and removed visuals.
+            RESERVE.begin(frame);
+            reserved=true;
+            for(int i=0;i<128 && !changes.isEmpty() && (BUDGET.take() || i<16 && RESERVE.take());i++) {
                 Change change=changes.poll();
                 if(change.visual==null) {
                     for(var key:entries.keySet())OwnedInstances.remove(key);
-                    entries.clear();byBlock.clear();altered.clear();due.clear();supported=0;
+                    entries.clear();byBlock.clear();altered.clear();due.clear();dense.clear();behindWindow=supported=0;
                 } else if(change.add) register(change.visual); else unregister(change.visual);
             }
             if(!active) return;
@@ -162,27 +230,40 @@ public final class FlywheelCullingIndex {
             if(target!=aimed && target!=null && !c.disableFlywheelRendering && !c.freezeCreateAnimations) {
                 Entry e=byBlock.get(target);
                 if(e!=null && altered.contains(e)) {
-                    if(!BUDGET.take()) return;
                     restore(e);altered.remove(e);
                 }
             }
             aimed=target;
-            while(!due.isEmpty() && due.first().next<=frame && BUDGET.take()) {
-                Entry e=due.pollFirst();
+            // New camera-side window proofs bypass the 20-frame background queue.
+            // No ray per visual. Entries retain their normal refresh slots.
+            if(window.active() && (moved||windowChanged)) {
+                for(int i=0;i<dense.size();i++) {
+                    Entry e=dense.get(i);
+                    if(e.window || e.block.getLevel()!=mc.level || !window.candidate(e.block.getBlockPos())) continue;
+                    if(c.diagnostics) SlopiumStats.windowChecks++;
+                    evaluate(e,c,frame,false);
+                }
+            }
+            Entry e;
+            while((e=due.ready(frame))!=null && (BUDGET.take() || RESERVE.take())) {
+                due.remove(e);
                 if(!e.alive) continue;
                 evaluate(e,c,frame,false);
-                schedule(e,frame+(e.reason.equals("deferred")?1:e.visibility!=null||e.paused?8:20));
+                due.add(e,frame,e.reason.equals("deferred") ? RecheckQueue.Delay.RETRY
+                    : e.visibility!=null || e.paused ? RecheckQueue.Delay.HIDDEN : RecheckQueue.Delay.VISIBLE);
             }
         } finally {
+            if(reserved) RESERVE.end();
             BUDGET.end();
             if(c.diagnostics) {
                 long elapsed=System.nanoTime()-started;
                 SlopiumStats.flywheelCullPasses++;
                 SlopiumStats.flywheelCullNanos+=elapsed;
                 SlopiumStats.flywheelCullMaxNanos=Math.max(SlopiumStats.flywheelCullMaxNanos,elapsed);
+                SlopiumStats.windowHidden=behindWindow;
                 SlopiumStats.flywheelTracked=entries.size();SlopiumStats.flywheelSupported=supported;
                 SlopiumStats.flywheelAltered=altered.size();
-                if(restoring!=null || (!due.isEmpty()&&due.first().next<=frame) || !changes.isEmpty()) SlopiumStats.flywheelBudgetYields++;
+                if(restoring!=null || due.ready(frame)!=null || !changes.isEmpty()) SlopiumStats.flywheelBudgetYields++;
             }
         }
     }
@@ -197,7 +278,12 @@ public final class FlywheelCullingIndex {
         }
         boolean outside=cameraDependentPass && CreateWallControl.outsideChecked(e.block);
         e.cameraDependent=outside;
-        Boolean hidden=c.disableFlywheelRendering?Boolean.TRUE:outside&&!nativeDepth?Boolean.TRUE:c.occludeFlywheel&&!gpuModels?CreateWallControl.modelChecked(e.block,c.flywheelAnyBlock,false):Boolean.FALSE;
+        boolean throughWindow=window.active() && covered(e,mc.gameRenderer.getMainCamera().getPosition())
+            && !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                && hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK && hit.getBlockPos().equals(e.block.getBlockPos()));
+        if(throughWindow && !e.window && c.diagnostics) SlopiumStats.windowHits++;
+        setWindow(e,throughWindow);
+        Boolean hidden=throughWindow||c.disableFlywheelRendering?Boolean.TRUE:outside&&!nativeDepth?Boolean.TRUE:c.occludeFlywheel&&!gpuModels?CreateWallControl.modelChecked(e.block,c.flywheelAnyBlock,false):Boolean.FALSE;
         final Boolean paused;
         if(c.freezeCreateAnimations) {
             paused=Boolean.TRUE; // Protected and virtual blocks returned above.
@@ -211,14 +297,16 @@ public final class FlywheelCullingIndex {
         if(hidden==null)hidden=false;
         // Never keep a stale model/CPU pause merely because the background trace queue is busy.
         boolean pause=Boolean.TRUE.equals(paused);
-        if(!deferred)e.validated=frame;
-        e.reason=deferred?"deferred":hidden?"hidden":pause?"animation paused":"visible / protected";
-        e.paused=pause;
-        // Stable worker snapshot; explicitly restored when policy or visibility changes.
-        e.state.slopium$setOccludedUntil(pause,frame,Long.MAX_VALUE);
-        if(hidden && (!reveal || e.visibility!=null)) {
+        e.reason=throughWindow?"window":deferred?"deferred":hidden?"hidden":pause?"animation paused":"visible / protected";
+        // Avoid publishing the same volatile worker state on each camera movement.
+        if (!reveal || e.paused!=pause) {
+            e.state.slopium$setOccludedUntil(pause,frame,Long.MAX_VALUE);
+            e.paused=pause;
+        }
+        if(hidden && (!reveal || throughWindow || e.visibility!=null)) {
+            boolean refresh=!reveal || e.visibility==null;
             if(e.visibility==null) e.visibility=new InstanceVisibility();
-            int count=reveal?0:e.owner==null?e.visibility.hide(e.visual):e.visibility.hide(e.owner);
+            int count=!refresh?0:e.owner==null?e.visibility.hide(e.visual):e.visibility.hide(e.owner);
             if(c.diagnostics) SlopiumStats.wallFlywheelInstancesHidden+=count;
         } else if(!hidden&&e.visibility!=null) { e.visibility.restore();e.visibility=null; }
         if(!reveal){if(e.visibility!=null||e.paused) altered.add(e);else altered.remove(e);}

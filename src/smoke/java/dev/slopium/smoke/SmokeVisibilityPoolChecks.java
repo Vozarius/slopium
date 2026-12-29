@@ -80,6 +80,22 @@ final class SmokeVisibilityPoolChecks {
             pump(frame,eye);
             if(!VisibilityPool.provesHidden(handle,eye,true,box) || VisibilityPool.provesHidden(handle,eye,false,box))
                 throw new AssertionError("Glass seam or mixed blocker policy failed");
+            var post=Blocks.GLASS_PANE.defaultBlockState();
+            level.wall=post.setValue(net.minecraft.world.level.block.IronBarsBlock.NORTH,true)
+                .setValue(net.minecraft.world.level.block.IronBarsBlock.SOUTH,true);
+            VisibilityGeometry.invalidate(new BlockPos(4,0,0));
+            if(!VisibilityPool.provesHidden(handle,eye,true,box) || VisibilityPool.provesHidden(handle,eye,false,box))
+                throw new AssertionError("Connected panes did not cover seam in glass mode only");
+            level.gap=true;
+            VisibilityGeometry.invalidate(new BlockPos(4,1,0));
+            if(VisibilityPool.provesHidden(handle,eye,true,box)) throw new AssertionError("Missing pane hid model");
+            level.gap=false;
+            level.wall=post;
+            VisibilityGeometry.invalidate(new BlockPos(4,0,0));
+            if(VisibilityPool.provesHidden(handle,eye,true,box)) throw new AssertionError("Single post filled a gap");
+            level.wall=Blocks.GLASS.defaultBlockState();
+            VisibilityGeometry.invalidate(new BlockPos(4,0,0));
+            com.mojang.logging.LogUtils.getLogger().info("SLOPIUM_SMOKE: connected panes, missing pane and isolated post passed");
             var load=new Vec3(12.75,.95,.5);
             VisibilityPool.hiddenLoad(load,eye,true);
             pump(frame,eye);

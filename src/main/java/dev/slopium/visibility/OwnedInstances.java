@@ -21,7 +21,7 @@ public final class OwnedInstances implements VisualOcclusionState {
     // Animation-only owners never wrap a context. Visible owners may never receive hide(),
     // so lifetime must follow the actual handles rather than an unbounded pending queue.
     private Map<InstanceHandle,Instance> live;
-    private Queue<Instance> hiddenAtCreation;
+    private volatile Queue<Instance> hiddenAtCreation;
     private volatile boolean hiding;
     public static int mode(){
         var c=dev.slopium.client.SlopiumConfig.get();
@@ -36,9 +36,12 @@ public final class OwnedInstances implements VisualOcclusionState {
     }
     public static OwnedInstances get(Visual visual){return visual instanceof VisualOwnerAccess direct?direct.slopium$owner():OWNERS.get(visual);}
     public static void remove(Visual visual){if(visual instanceof VisualOwnerAccess direct)direct.slopium$owner(null);else OWNERS.remove(visual);}
-    public void hiding(boolean value){
-        if(value && hiddenAtCreation==null)hiddenAtCreation=new ConcurrentLinkedQueue<>();
-        hiding=value;
+    public void hiding(boolean value){ hiding=value; }
+    // Standard Flywheel handles already carry the visibility bit and are
+    // enumerated from live. Only foreign, untagged handles need a queue.
+    private synchronized void rememberForeign(Instance instance) {
+        if(hiddenAtCreation==null) hiddenAtCreation=new ConcurrentLinkedQueue<>();
+        hiddenAtCreation.add(instance);
     }
     public void release(InstanceHandle handle) {
         if(live!=null)live.remove(handle);
@@ -63,7 +66,7 @@ public final class OwnedInstances implements VisualOcclusionState {
         if(hiding&&InstanceVisibility.isVisible(instance)){
             instance.setVisible(false);
             if(instance.handle() instanceof InstanceOwnership tag)tag.slopium$hidden(true);
-            hiddenAtCreation.add(instance);
+            else rememberForeign(instance);
         }
         return instance;
     }

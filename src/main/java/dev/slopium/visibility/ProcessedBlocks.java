@@ -8,7 +8,7 @@ import java.util.*;
 /** Published once at client setup/settings changes. All consumers read the same dense ID table. */
 public final class ProcessedBlocks {
     public record Entry(Block block,String id,boolean flywheel){}
-    private static volatile boolean[] allowed=new boolean[0];
+    private static volatile boolean[] allowed=new boolean[1];
     private static List<Entry> catalog=List.of();
     private static volatile long revision;
     private ProcessedBlocks(){}
@@ -21,6 +21,9 @@ public final class ProcessedBlocks {
         }
         catalog=blocks.entrySet().stream().map(e->new Entry(e.getKey(),BuiltInRegistries.BLOCK.getKey(e.getKey()).toString(),e.getValue()))
             .sorted(Comparator.comparing(Entry::id)).toList();
+        // The volatile array publication below also publishes these stable slot IDs.
+        // Slots are catalog indices, independent of registry ID remapping on login.
+        for(int i=0;i<catalog.size();i++) ((FilterSlot)catalog.get(i).block).slopium$filterSlot(i+1);
         rebuild();
         com.mojang.logging.LogUtils.getLogger().info("Slopium block catalog: {} blocks, {} with Flywheel visualizers",catalog.size(),catalog.stream().filter(Entry::flywheel).count());
     }
@@ -28,12 +31,17 @@ public final class ProcessedBlocks {
     public static long revision(){return revision;}
     public static boolean all(){return SlopiumConfig.get().processedBlockMode==BlockSelectionMode.ALL;}
     public static void rebuild(){
-        var c=SlopiumConfig.get();var next=new boolean[BuiltInRegistries.BLOCK.size()];
+        var c=SlopiumConfig.get();var next=new boolean[catalog.size()+1];
         var selected=new HashSet<>(c.processedBlockIds);
-        for(var e:catalog)next[BuiltInRegistries.BLOCK.getId(e.block)]=accept(c.processedBlockMode,selected.contains(e.id));
+        for(int i=0;i<catalog.size();i++) next[i+1]=accept(c.processedBlockMode,selected.contains(catalog.get(i).id));
         allowed=next;revision++;
     }
     public static boolean accept(BlockSelectionMode mode,boolean listed){return mode.allows(listed);}
-    public static boolean allows(BlockEntity be){return be instanceof TrackedBlockEntity tracked?tracked.slopium$allowsProcessing():be!=null&&allows(be.getBlockState().getBlock());}
-    public static boolean allows(Block block){int id=BuiltInRegistries.BLOCK.getId(block);var table=allowed;return id>=0&&id<table.length&&table[id];}
+    public static boolean allows(BlockEntity be){return be!=null&&allows(be.getBlockState().getBlock());}
+    public static boolean allows(Block block){
+        var table=allowed;
+        if (!(block instanceof FilterSlot slot)) return false;
+        int id=slot.slopium$filterSlot();
+        return id<table.length && table[id];
+    }
 }

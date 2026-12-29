@@ -35,7 +35,7 @@ def smokeProfile = providers.gradleProperty('smokeProfile').getOrElse('full')
 def smokeDir = file("run/smoke-${smokeProfile}")
 def factoryMode = providers.gradleProperty('factoryMode').getOrElse('baseline')
 if (!(factoryMode in ['baseline','default','walls','tuned','telemetry','city','panels','near','metro','district','wall','detail','urban','menu','triple'])) throw new GradleException('Unknown factoryMode')
-def factoryDir = file("run/smoke-factory-${factoryMode}" + (factoryMode == "triple" ? "-31" : ""))
+def factoryDir = file("run/smoke-factory-${factoryMode}" + (factoryMode == "triple" ? "-33" : ""))
 
 neoForge {
     version = neo_version
@@ -65,6 +65,7 @@ neoForge {
             }
             if (project.hasProperty('factoryReverse')) jvmArgument '-Dslopium.factoryReverse=true'
             if (project.hasProperty('factoryJfr')) jvmArgument '-Dslopium.factoryJfr=true'
+            if (factoryMode == 'triple' && project.hasProperty('factoryStream')) jvmArgument '-Dslopium.factoryStream=true'
             if (factoryMode == 'triple' && project.hasProperty('factoryUploads')) {
                 jvmArgument '-Dslopium.factoryUploads=true'
                 if (project.property('factoryUploads') == 'reverse') jvmArgument '-Dslopium.uploadReverse=true'
@@ -260,7 +261,7 @@ def nativeFsr = tasks.register('buildNativeFsr', Exec) {
 }
 tasks.named('processResources') { dependsOn nativeFsr }
 tasks.named('jar') {
-    archiveVersion = 'beta-31'
+    archiveVersion = 'beta-33'
     from('LICENSE') { rename { 'LICENSE-slopium' } }
     from('licenses') { into 'licenses' }
     from('src/main/java/dev/slopium/framegen/reference') { into 'sources/dev/slopium/framegen/reference' }
@@ -269,12 +270,13 @@ tasks.named('jar') {
 
 java.withSourcesJar()
 tasks.named('sourcesJar') {
-    archiveVersion = 'beta-31'
+    archiveVersion = 'beta-33'
     from('LICENSE'); from('README.md'); from('THIRD_PARTY_NOTICES.md')
     from('docs/BETA19_TESTS.ru.md') { into 'docs' }
     from('docs/BETA20_TESTS.ru.md') { into 'docs' }
-    from('docs') { include 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md', 'BETA27.ru.md', 'BETA28.ru.md', 'BETA29.ru.md', 'BETA30.ru.md', 'BETA31.ru.md'; into 'docs' }
+    from('docs') { include 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md', 'BETA27.ru.md', 'BETA28.ru.md', 'BETA29.ru.md', 'BETA30.ru.md', 'BETA31.ru.md', 'BETA32.ru.md', 'BETA33.ru.md'; into 'docs' }
     from('src/factory') { into 'src/factory' }
+    from('analysis/compare_telemetry.py') { into 'analysis' }
     from('licenses') { into 'licenses' }
     from('native') { into 'native' }
     from('build.gradle'); from('settings.gradle'); from('gradle.properties')

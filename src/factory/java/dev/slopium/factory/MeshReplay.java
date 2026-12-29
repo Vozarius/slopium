@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 
 /** After all FPS windows, compare the resident pool against Flywheel's writeAll.
- * Only scratch output is touched. No server, geometry or GPU buffer changes. */
+ * The upload test creates scratch buffers after rendering. No changes to the server or world. */
 final class MeshReplay {
     // A scratch buffer with no mesh. Exercise only transformations and reset,
     // including the fallback when an extra pose has been pushed.
@@ -39,10 +39,33 @@ final class MeshReplay {
         LogUtils.getLogger().info("FACTORY panel pose reuse and nested reset matched");
     }
 
+    private static void verifyFilter() throws ReflectiveOperationException {
+        var selection = Class.forName("dev.slopium.visibility.ProcessedBlocks");
+        var allows = selection.getMethod("allows",net.minecraft.world.level.block.Block.class);
+        var config = Class.forName("dev.slopium.client.SlopiumConfig").getMethod("get").invoke(null);
+        var mode = config.getClass().getField("processedBlockMode").get(config);
+        var ids = (java.util.List<?>)config.getClass().getField("processedBlockIds").get(config);
+        var catalog = (java.util.List<?>)selection.getMethod("catalog").invoke(null);
+        var accepted = new java.util.HashSet<String>();
+        for (var entry : catalog) {
+            var id = (String)entry.getClass().getMethod("id").invoke(entry);
+            if (mode.toString().equals("ALL") || mode.toString().equals("WHITELIST") == ids.contains(id)) accepted.add(id);
+        }
+        var registry = net.minecraft.core.registries.BuiltInRegistries.BLOCK;
+        for (var block : registry) {
+            var key = registry.getKey(block).toString();
+            if ((boolean)allows.invoke(null,block) != accepted.contains(key)) throw new AssertionError("Filter mismatch " + key);
+        }
+        if (accepted.isEmpty()) throw new AssertionError("Empty fixture selection");
+        LogUtils.getLogger().info("FACTORY filter matched {} registered blocks, {} enabled",registry.size(),accepted.size());
+    }
+
     private record Sample(SimpleQuadMesh mesh, VertexList src, int first) {}
 
     static void measure(Minecraft mc) throws ReflectiveOperationException {
         verifyPanelReset();
+        verifyFilter();
+        StreamReplay.verify();
         var manager = (VisualizationManagerImpl)VisualizationManager.getOrThrow(mc.level);
         if (!(manager.getEngineImpl().drawManager() instanceof IndirectDrawManager draws)) return;
         var field = MeshPool.PooledMesh.class.getDeclaredField("mesh");

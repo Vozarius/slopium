@@ -24,6 +24,33 @@ import static org.lwjgl.opengl.GL33C.*;
 /** Game data is sampled on the client thread. Only immutable rows cross to the writer. */
 public final class Telemetry {
     private static volatile Telemetry active;
+    private long syncNs, engineNs, uploadNs, uploadBytes, swapNs, vramNs;
+    private int uploadCalls, vramCalls, vramReused;
+    public static long renderTimer() {
+        var s=active;
+        return s!=null && s.client==Thread.currentThread() ? System.nanoTime() : 0;
+    }
+    public static void vertexUpload(long start,int bytes) {
+        var s=active;
+        if(s!=null) { s.uploadNs+=System.nanoTime()-start; s.uploadBytes+=bytes; s.uploadCalls++; }
+    }
+    public static void vramQuery(long start, boolean cached) {
+        var s=active;
+        if(s!=null && start!=0) {
+            if(cached) s.vramReused++;
+            else { s.vramNs+=System.nanoTime()-start; s.vramCalls++; }
+        }
+    }
+    public static void flywheelTime(long start,boolean sync) {
+        var s=active;
+        if(s==null || start==0) return;
+        if(sync) s.syncNs+=System.nanoTime()-start;
+        else s.engineNs+=System.nanoTime()-start;
+    }
+    public static void swapped(long start) {
+        var s=active;
+        if(s!=null && start!=0) s.swapNs+=System.nanoTime()-start;
+    }
     private long mapStart, mapNs, writerStart, writerNs, entityStart, blockStart, particleStart;
     private long entityNs, blockNs, particleNs;
     private int budgetCalls;
@@ -94,8 +121,12 @@ public final class Telemetry {
     private final AtomicInteger lost = new AtomicInteger();
     private final Map<String,Object> info = new LinkedHashMap<>();
     private final Path file;
-    private final int[] queries = new int[32];
-    private final long[] queryFrames = new long[16];
+    private static final int RING = 16, STRIDE = 7;
+    private static final int PASSES = 2;
+    private final int[] queries = new int[RING * (STRIDE + PASSES * 2)];
+    private final int[] passMask = new int[RING], passStarted = new int[RING];
+    private final int[] stageCounts = new int[RING];
+    private final long[] queryFrames = new long[RING];
     private int issued, collected;
     private boolean gpu;
     private long start, pre, previous, tick, tickCost, stage, frame, lastSample;
@@ -124,6 +155,7 @@ public final class Telemetry {
         bus.addListener((RenderLevelStageEvent e) -> {
             var s=active;
             if(s==null || s.pre==0)return;
+            s.stageTimestamp(e.getStage());
             long now=System.nanoTime();
             s.stages.append('\t').append(e.getStage()).append('=').append((now-s.stage)/1000);
             s.stage=now;
@@ -195,9 +227,13 @@ public final class Telemetry {
             "screen: frameId screenClass (no text or title)",
             "dispatch: frameId cumulativeEarlyDeferrals cumulativeFarGlobalEntries (diagnostics)",
             "cullingMap: frameId cumulativeReuses cumulativeRebuilds",
+            "pipeline: frameId flywheelSyncUs flywheelEngineUs immediateUploads vertexBytes uploadUs swapUs vramCalls vramUs reusedVram pendingGpuPairs streamEnabled",
             "mesh: frameId cumulativeHits cumulativeMisses cumulativeReusedBytes cumulativeHitUs cumulativeMissUs",
             "panels: frameId flatIcons originalSegments mergedRuns",
             "paths: frameId rendered skipped cpuWallUs (included in renderUs)",
+            "walls: frameId tracked supported altered windowHidden cumulativeWindowChecks cumulativeWindowHits cumulativeInstancesHidden pendingRays cumulativeRays cumulativeBudgetYields",
+            "gpuDraw: frameId sodiumSolidUs flywheelEngineUs (-1 if unavailable, first call, includes idle)",
+            "gpuStages: frameId toSkyUs solidUs toEntitiesUs blockEntitiesUs toTranslucentUs tailUs (first complete level pass, includes idle)",
             "gpu: frameId timestampSpanUs (includes idle, delayed, missing if unavailable)",
             "scene: us width height view sim limit vsync entities particles chunksIn chunksOut terrain flywheel visuals revision",
             "cpu: us elapsedMs systemPercent processPercent heapUsedBytes gcMs gcCount group=cpuMs...",
@@ -218,18 +254,73 @@ public final class Telemetry {
         s.stopped=reason;
     }
 
+    public static final int SODIUM_SOLID=0, FLYWHEEL=1;
+    public static boolean beginDraw(int pass) {
+        var s=active;
+        if(s==null || s.client!=Thread.currentThread() || !s.gpu || s.pre==0 || s.issued-s.collected>=RING) return false;
+        int slot=s.issued%RING;
+        if ((s.passStarted[slot] & (1<<pass))!=0) return false;
+        s.passStarted[slot]|=1<<pass;
+        glQueryCounter(s.queries[STRIDE*RING+2*(slot*PASSES+pass)],GL_TIMESTAMP);
+        return true;
+    }
+    public static void endDraw(int pass) {
+        var s=active;
+        if(s==null || !s.gpu || s.pre==0) return;
+        int slot=s.issued%RING;
+        glQueryCounter(s.queries[STRIDE*RING+2*(slot*PASSES+pass)+1],GL_TIMESTAMP);
+        s.passMask[slot]|=1<<pass;
+    }
+    private long drawTime(int slot, int pass) {
+        if ((passMask[slot] & (1<<pass))==0) return -1;
+        int i=STRIDE*RING+2*(slot*PASSES+pass);
+        return (glGetQueryObjecti64(queries[i+1],GL_QUERY_RESULT)-glGetQueryObjecti64(queries[i],GL_QUERY_RESULT))/1000;
+    }
+
+    // A missing or out-of-order stage must not read old queries from a recycled slot.
+    private void stageTimestamp(RenderLevelStageEvent.Stage current) {
+        if (!gpu || issued-collected >= RING) return;
+        int n = current == RenderLevelStageEvent.Stage.AFTER_SKY ? 1
+            : current == RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS ? 2
+            : current == RenderLevelStageEvent.Stage.AFTER_ENTITIES ? 3
+            : current == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES ? 4
+            : current == RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS ? 5 : 0;
+        int slot = issued % RING;
+        if (n == 0 || stageCounts[slot] < 0) return;
+        if (stageCounts[slot]+1 != n) { stageCounts[slot] = -1; return; }
+        glQueryCounter(queries[slot*STRIDE+n],GL_TIMESTAMP);
+        stageCounts[slot] = n;
+    }
+
     private void begin() {
         frame++;
         stages.setLength(0);
         if(gpu) {
             while(collected<issued) {
-                int i=(collected%16)*2;
-                if(glGetQueryObjecti(queries[i+1],GL_QUERY_RESULT_AVAILABLE)==0)break;
-                row("gpu\t"+queryFrames[i/2]+"\t"+((glGetQueryObjecti64(queries[i+1],GL_QUERY_RESULT)
-                    -glGetQueryObjecti64(queries[i],GL_QUERY_RESULT))/1000));
+                int slot=collected%RING, i=slot*STRIDE;
+                // All timestamps are ordered in the same context. Poll only the
+                // final one. Backpressure skips new samples instead of waiting.
+                if(glGetQueryObjecti(queries[i+STRIDE-1],GL_QUERY_RESULT_AVAILABLE)==0)break;
+                long begin = glGetQueryObjecti64(queries[i],GL_QUERY_RESULT);
+                long end = glGetQueryObjecti64(queries[i+STRIDE-1],GL_QUERY_RESULT);
+                row("gpu\t"+queryFrames[slot]+"\t"+((end-begin)/1000));
+                if (stageCounts[slot] == STRIDE-2) {
+                    var spans = new StringBuilder("gpuStages\t").append(queryFrames[slot]);
+                    long prev = begin;
+                    for (int j=1; j<STRIDE-1; j++) {
+                        long stamp = glGetQueryObjecti64(queries[i+j],GL_QUERY_RESULT);
+                        spans.append('\t').append((stamp-prev)/1000);
+                        prev=stamp;
+                    }
+                    row(spans.append('\t').append((end-prev)/1000).toString());
+                }
+                row("gpuDraw\t"+queryFrames[slot]+"\t"+drawTime(slot,SODIUM_SOLID)+"\t"+drawTime(slot,FLYWHEEL));
                 collected++;
             }
-            if(issued-collected<16)glQueryCounter(queries[(issued%16)*2],GL_TIMESTAMP);
+            if(issued-collected<RING) {
+                stageCounts[issued%RING] = passMask[issued%RING] = passStarted[issued%RING] = 0;
+                glQueryCounter(queries[(issued%RING)*STRIDE],GL_TIMESTAMP);
+            }
         }
         pre=stage=System.nanoTime();
     }
@@ -238,9 +329,9 @@ public final class Telemetry {
     private void end() {
         long now=System.nanoTime();
         heartbeat=now;
-        if(gpu && issued-collected<16) {
-            glQueryCounter(queries[(issued%16)*2+1],GL_TIMESTAMP);
-            queryFrames[issued%16]=frame;
+        if(gpu && issued-collected<RING) {
+            glQueryCounter(queries[(issued%RING)*STRIDE+STRIDE-1],GL_TIMESTAMP);
+            queryFrames[issued%RING]=frame;
             issued++;
         }
         var mc=Minecraft.getInstance();
@@ -273,6 +364,14 @@ public final class Telemetry {
             +dev.slopium.visibility.SectionDrawBudget.globalEntries);
         if (frame % 60 == 0) row("cullingMap\t"+frame+"\t"+dev.slopium.visibility.CullingSnapshot.reused
             +"\t"+dev.slopium.visibility.CullingSnapshot.rebuilt);
+        if(SlopiumConfig.get().diagnostics) row("walls\t"+frame+"\t"+SlopiumStats.flywheelTracked+"\t"+SlopiumStats.flywheelSupported
+            +"\t"+SlopiumStats.flywheelAltered+"\t"+SlopiumStats.windowHidden+"\t"+SlopiumStats.windowChecks+"\t"+SlopiumStats.windowHits
+            +"\t"+SlopiumStats.wallFlywheelInstancesHidden+"\t"+SlopiumStats.visibilityPending+"\t"+SlopiumStats.visibilityRays+"\t"+SlopiumStats.flywheelBudgetYields);
+        row("pipeline\t"+frame+"\t"+syncNs/1000+"\t"+engineNs/1000+"\t"+uploadCalls+"\t"+uploadBytes
+            +"\t"+uploadNs/1000+"\t"+swapNs/1000+"\t"+vramCalls+"\t"+vramNs/1000+"\t"+vramReused
+            +"\t"+(issued-collected)+"\t"+GeometryStream.enabled);
+        syncNs=engineNs=uploadNs=uploadBytes=swapNs=vramNs=0;
+        uploadCalls=vramCalls=vramReused=0;
         var cache = dev.slopium.visibility.PackedMeshCache.INSTANCE;
         row("mesh\t"+frame+"\t"+cache.hits+"\t"+cache.misses+"\t"+cache.reusedBytes+"\t"
             +cache.hitNanos/1000+"\t"+cache.missNanos/1000);

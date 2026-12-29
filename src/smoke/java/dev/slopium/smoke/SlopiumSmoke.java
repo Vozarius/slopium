@@ -20,6 +20,8 @@ import net.neoforged.neoforge.common.NeoForge;
 /** Not included in the release JAR. Opens the actual Sodium page and exits. */
 @Mod(value = "slopium_smoke", dist = Dist.CLIENT)
 public final class SlopiumSmoke {
+    private final long shotId=System.currentTimeMillis();
+    private net.minecraft.client.gui.screens.Screen testedPage;
     private int frames, pageIndex = 1, capturedPages;
     private boolean opened, captured, languageRequested, background;
 
@@ -57,6 +59,7 @@ public final class SlopiumSmoke {
         var options = ConfigManager.CONFIG.getModOptions().stream()
             .filter(mod -> mod.configId().equals("slopium")).findFirst().orElseThrow();
         client.setScreen(VideoSettingsScreen.createScreen(client.screen, (OptionPage) options.pages().get(pageIndex)));
+        testedPage=client.screen;
         // Reese replaces createScreen and ignores Sodium's initial-page argument.
         if (Slopium.loaded("reeses_sodium_options")) {
             try {
@@ -139,8 +142,17 @@ public final class SlopiumSmoke {
         if (!opened || captured || Minecraft.getInstance().getOverlay() != null || ++frames < 60) return;
         captured = true;
         Minecraft client = Minecraft.getInstance();
+        // The isolated pack can open the DH update prompt over the first page.
+        // Return to the test page without performing any update or changing DH options.
+        if (capturedPages==0 && client.screen!=null && client.screen.getClass().getName()
+                .equals("com.seibel.distanthorizons.common.wrappers.gui.updater.UpdateModScreen_neoforge")) {
+            client.setScreen(testedPage);
+            showPage(client);
+            frames=0; captured=false;
+            return;
+        }
         if(capturedPages==0&&pageIndex==1)SmokeNumberRouting.run();
-        Screenshot.grab(client.gameDirectory, capturedPages==9?"beta15-analysis-menu.png":capturedPages==8?"beta12-processed-blocks.png":capturedPages==7?"beta12-number-entry.png":"slopium-beta12-page-" + pageIndex + ".png", client.getMainRenderTarget(), message -> {
+        Screenshot.grab(client.gameDirectory, "beta33-"+shotId+"-"+capturedPages+".png", client.getMainRenderTarget(), message -> {
             LogUtils.getLogger().info("SLOPIUM_SMOKE: screenshot saved; success");
             client.execute(() -> {
                 if (++capturedPages == 8) {

@@ -40,7 +40,7 @@ public final class CreateWallControl {
         var handle=((TrackedBlockEntity)be).slopium$visibility();
         return VisibilityPool.outsideCamera(handle,bounds(be));
     }
-    private static net.minecraft.world.phys.AABB bounds(BlockEntity be){
+    static net.minecraft.world.phys.AABB bounds(BlockEntity be){
         var handle=((TrackedBlockEntity)be).slopium$visibility();
         if(handle.boundsFrame!=Slopium.frame()){
             var renderer=Minecraft.getInstance().getBlockEntityRenderDispatcher().getRenderer(be);
@@ -68,9 +68,7 @@ public final class CreateWallControl {
         var handle=((TrackedBlockEntity)be).slopium$visibility();
         var eye=mc.gameRenderer.getMainCamera().getPosition();
         if(SableGuard.protects(mc.level,net.minecraft.core.BlockPos.containing(eye)))return false;
-        Boolean answer=CreateOcclusion.decision(handle,eye,anyBlock);
-        if(!Boolean.TRUE.equals(answer))return answer;
-        return VisibilityPool.provesHidden(handle,eye,anyBlock,bounds(be));
+        return VisibilityPool.model(handle,eye,anyBlock,be);
     }
     public static boolean skipTick(BlockEntity be, SlopiumConfig c) {
         return ProcessedBlocks.allows(be) && skipTickSelected(be,c);

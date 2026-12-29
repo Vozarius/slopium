@@ -159,12 +159,12 @@ public final class FactoryBenchmark {
         // Never install updates or touch the player's profile from the fixture.
         if (triple() && !started && mc.level == null && mc.getOverlay() == null && mc.screen != null
                 && mc.screen.getClass().getName().equals("xaero.lib.client.gui.GuiUpdateAll")
-                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-31")) {
+                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-33")) {
             mc.setScreen(new TitleScreen());
         }
         if (!started && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
             started = true;
-            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-31" : ""))
+            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-33" : ""))
                 || ModList.get().isLoaded("slopium") == MODE.equals("baseline")) throw new AssertionError("Wrong profile");
             if (!MODE.equals("baseline") && !cityTest() && !panelTest()) configure();
             mc.options.pauseOnLostFocus = false;
@@ -438,7 +438,7 @@ public final class FactoryBenchmark {
                     load = new FactoryLoad();
                     load.sample(System.nanoTime(),0,0,0,0,stages);
                 }
-                if (triple() && Boolean.getBoolean("slopium.factoryUploads")) uploads = new UploadTrial(phase);
+                if (triple() && (Boolean.getBoolean("slopium.factoryUploads") || Boolean.getBoolean("slopium.factoryStream"))) uploads = new UploadTrial(phase);
                 firstTick = mc.level.getGameTime();
                 start = last = System.nanoTime();
                 measuring = true;
@@ -503,7 +503,7 @@ public final class FactoryBenchmark {
                 net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher().execute("slopium telemetry stop",
                     net.neoforged.neoforge.client.ClientCommandHandler.getSource());
             if (++phase == 3) {
-                if (triple()) MeshReplay.measure(mc);
+                if (triple()) { MeshReplay.measure(mc); WindowReplay.verify(mc); }
                 if (menuTest()) mc.setScreen(null);
                 if (REVERSE) profile(false);
                 mc.stop();

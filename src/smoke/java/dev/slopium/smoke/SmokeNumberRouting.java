@@ -3,15 +3,15 @@ import dev.slopium.client.NumberEntryScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.events.*;
 import net.minecraft.client.gui.components.EditBox;
-import net.caffeinemc.mods.sodium.client.config.structure.Option;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import java.util.*;
 /** Dispatch from the actual screen, not directly to a constructed Sodium slider. */
 final class SmokeNumberRouting {
     static void run(){
         var mc=Minecraft.getInstance();var parent=mc.screen;
-        var row=find(parent,Collections.newSetFromMap(new IdentityHashMap<>()));
-        if(row==null)throw new AssertionError("Actual target FPS row not in screen tree");
+        Set<Object> visited=Collections.newSetFromMap(new IdentityHashMap<>());
+        var row=find(parent,visited);
+        if(row==null)throw new AssertionError("Input FPS row not found in "+parent.getClass().getName()+": "+
+            visited.stream().map(o->o.getClass().getName()).distinct().sorted().toList());
         int x=-1,y=-1;
         search: for(int py=2;py<mc.getWindow().getGuiScaledHeight()-2;py+=2)
             for(int px=4;px<mc.getWindow().getGuiScaledWidth()-4;px+=4)
@@ -27,7 +27,7 @@ final class SmokeNumberRouting {
         if(!visited.add(element))return null;
         try{
             var method=element.getClass().getMethod("getOption");method.setAccessible(true);
-            if(method.invoke(element) instanceof Option o&&o.getName().getContents() instanceof TranslatableContents text&&text.getKey().equals("slopium.frame_generation_input"))return element;
+            if(method.invoke(element)==SmokeOptionsChecks.option("frame_generation_input"))return element;
         }catch(NoSuchMethodException ignored){}catch(ReflectiveOperationException e){throw new AssertionError(e);}
         if(element instanceof ContainerEventHandler parent)for(var child:parent.children()){var found=find(child,visited);if(found!=null)return found;}
         return null;

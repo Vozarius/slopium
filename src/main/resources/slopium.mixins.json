@@ -6,6 +6,7 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "SodiumDynamicLightsMixin",
+    "BlockFilterSlotMixin",
     "BlockEntityStateMixin",
     "BoundTickingBlockEntityMixin",
     "EntityCullingSnapshotMixin",
@@ -20,6 +21,8 @@
     "AmbientCutMixin",
     "ItemRenderBudgetMixin",
     "XaeroMapTimingMixin",
+    "XaeroMemoryMixin",
+    "GeometryStreamMixin",
     "XaeroWriterMixin",
     "ClientTickTimingMixin",
     "LightTimingMixin",

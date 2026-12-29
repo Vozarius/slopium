@@ -30,6 +30,8 @@ public final class SlopiumStats {
     public static long eligibleTicksChecked, tickNotReady, tickVisibleOrExcluded, tickNear, tickSableProtected, hiddenTicksChecked;
 
     public static long cameraChecks, cameraRejects, cellTests, cellSkips;
+    public static long windowHits, windowChecks;
+    public static int windowHidden;
     public static boolean flywheelNativeDepth, flywheelGpuModels;
 
     public static void reset() {
@@ -56,6 +58,7 @@ public final class SlopiumStats {
         flywheelVisualsChecked = flywheelVisualsWrapped = flywheelVisualsUnsupported = 0;
         flywheelCullPasses = flywheelCullNanos = flywheelCullMaxNanos = createTraceNanos = 0;
         flywheelRegistered=flywheelBudgetYields=0;
+        windowHits=windowChecks=windowHidden=0;
         flywheelTracked=flywheelSupported=flywheelAltered=0;
         FRAME_TIMES.reset();
         indexedSources = 0;

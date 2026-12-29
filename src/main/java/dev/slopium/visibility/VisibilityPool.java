@@ -187,6 +187,32 @@ public final class VisibilityPool {
         if (!Boolean.TRUE.equals(read(cell,eye,true,any))) return false;
         return provesHidden(entry(cell,true),eye,any,new net.minecraft.world.phys.AABB(cell,cell).inflate(1.5));
     }
+    /** A valid current blocker is sufficient for a model. Do not feed another ray
+     * into the shared queue merely because some unrelated chunk has changed.
+     * Other modes/readers keep their normal requests and freshness checks. */
+    static Boolean model(Handle handle,Vec3 eye,boolean any,net.minecraft.world.level.block.entity.BlockEntity block) {
+        if (world!=null && world==block.getLevel() && finite(eye)) {
+            double distance=handle.point.distanceToSqr(eye);
+            if(distance<.0001 || distance>128*128) return false;
+            Entry e=entry(handle);
+            int mode=any?2:1;
+            if(e!=null && (e.knownMask & e.result & mode)!=0) {
+                var bounds=CreateWallControl.bounds(block);
+                if(bounds!=null && provesHidden(e,eye,any,bounds)) {
+                    if(SlopiumConfig.get().diagnostics) {
+                        SlopiumStats.visibilityReads++;
+                        SlopiumStats.visibilityHits++;
+                        SlopiumStats.createOcclusionChecks++;
+                        SlopiumStats.createOcclusionCacheHits++;
+                    }
+                    return true;
+                }
+            }
+        }
+        // A centre hit alone never proves that the whole model is hidden.
+        return CreateOcclusion.decision(handle,eye,any)==null ? null : Boolean.FALSE;
+    }
+
     /** Re-prove a hidden MODEL against its remembered blocker, never against an old centre-ray result.
      * Unknown/partial bounds stay visible. A nearer glass pane must survive an opaque query. */
     public static boolean provesHidden(Handle handle,Vec3 eye,boolean any,net.minecraft.world.phys.AABB bounds){

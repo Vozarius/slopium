@@ -19,11 +19,11 @@ public final class CreateDistanceControl {
     private static BlockEntity approved;
     public static long earlyDeferrals;
 
-    public static boolean defer(BlockEntity be) {
+    public static boolean defer(BlockEntity be, net.minecraft.core.BlockPos fixed, TickGate gate) {
         Batch batch = current;
         if (batch == null || !batch.direct || batch.world != be.getLevel() || be.isRemoved()) return false;
-        approved = null;
-        if (ProcessedBlocks.allows(be) && evaluate(be,batch)) {
+        if (approved!=null) approved = null;
+        if (ProcessedBlocks.allows(be) && (fixed==null ? evaluate(be,batch) : evaluate(be,batch,fixed,gate))) {
             if (batch.diagnostics) earlyDeferrals++;
             return true;
         }
@@ -104,8 +104,11 @@ public final class CreateDistanceControl {
     }
 
     private static boolean evaluate(BlockEntity be, Batch batch) {
-        var tracked = (TrackedBlockEntity) be;
-        var pos = be.getBlockPos();
+        return evaluate(be,batch,be.getBlockPos(),((TrackedBlockEntity)be).slopium$tickGate());
+    }
+
+    // Bound wrappers retain exactly the same gate that packet wakeups modify.
+    private static boolean evaluate(BlockEntity be, Batch batch, net.minecraft.core.BlockPos pos, TickGate gate) {
         double distanceSq = Double.POSITIVE_INFINITY;
         if (batch == null || ((SmartBlockEntity) be).isVirtual() || !((CreateState) be).slopium$initialized()
                 || pos.equals(batch.target)
@@ -113,11 +116,11 @@ public final class CreateDistanceControl {
                     && ((distanceSq = pos.distToCenterSqr(batch.eye)) <= batch.radiusSq
                         || pos.distToCenterSqr(batch.player) <= 64.0))
                 || batch.column.protects(batch.world, pos)) {
-            tracked.slopium$resetHiddenState();
+            gate.resetHidden();
             return false;
         }
         int interval = batch.city ? TickGate.cityInterval(distanceSq,batch.interval) : batch.interval;
-        boolean skip = tracked.slopium$tickGate().skip(batch.tick,true,batch.grace,interval,pos.hashCode());
+        boolean skip = gate.skip(batch.tick,true,batch.grace,interval,pos.hashCode());
         if (skip && batch.diagnostics) SlopiumStats.distanceCreateTicksSkipped++;
         return skip;
     }
