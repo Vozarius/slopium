@@ -11,11 +11,16 @@ import java.util.function.Consumer;
  * Crumbling lists are incomplete (e.g. conveyor boxes/guards); never use them as ownership lists. */
 public final class OwnedInstances implements VisualOcclusionState {
     public final net.minecraft.world.level.block.entity.BlockEntity block;
+    volatile long lastGranted=Long.MIN_VALUE;
     private volatile boolean frozen;
     private volatile long frozenUntil;
     public OwnedInstances(net.minecraft.world.level.block.entity.BlockEntity block){this.block=block;}
     public void slopium$setOccluded(boolean value,long frame){slopium$setOccludedUntil(value,frame,frame);}
-    public void slopium$setOccludedUntil(boolean value,long frame,long until){frozenUntil=until;frozen=value;}
+    public void slopium$setOccludedUntil(boolean value,long frame,long until){
+        if(!value && frozen) lastGranted=Long.MIN_VALUE;
+        frozenUntil=until;
+        frozen=value;
+    }
     public boolean slopium$isOccluded(long frame){return frozen&&frame<=frozenUntil;}
     private static final Map<Visual,OwnedInstances> OWNERS=new ConcurrentHashMap<>();
     // Animation-only owners never wrap a context. Visible owners may never receive hide(),

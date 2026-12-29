@@ -56,6 +56,9 @@ public final class FactoryBenchmark {
     private boolean panelView;
     private static final boolean CULL_AB=triple() && Boolean.getBoolean("slopium.factoryCullAB");
     private CullTrial trial;
+    private static final boolean BANK_AB=triple() && Boolean.getBoolean("slopium.factoryBankAB");
+    private BankTrial bankTrial;
+    private final BeltProbe probe=new BeltProbe();
     private static final boolean REVERSE = metroTest() && Boolean.getBoolean("slopium.factoryReverse");
     private void profile(boolean city) throws Exception {
         if (CULL_AB) {
@@ -153,6 +156,7 @@ public final class FactoryBenchmark {
 
     private void tick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
+        if(BANK_AB && ready && !measuring && phase==0) probe.tick(mc,machines);
         if (measuring) { tickCost += System.nanoTime()-tickStart; ticks++; }
         if (!background && mc.getWindow() != null) {
             org.lwjgl.glfw.GLFW.glfwHideWindow(mc.getWindow().getWindow());
@@ -170,12 +174,12 @@ public final class FactoryBenchmark {
         // Never install updates or touch the player's profile from the fixture.
         if (triple() && !started && mc.level == null && mc.getOverlay() == null && mc.screen != null
                 && mc.screen.getClass().getName().equals("xaero.lib.client.gui.GuiUpdateAll")
-                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-34")) {
+                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-35")) {
             mc.setScreen(new TitleScreen());
         }
         if (!started && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
             started = true;
-            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-34" : ""))
+            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-35" : ""))
                 || ModList.get().isLoaded("slopium") == MODE.equals("baseline")) throw new AssertionError("Wrong profile");
             if (!MODE.equals("baseline") && !cityTest() && !panelTest()) configure();
             mc.options.pauseOnLostFocus = false;
@@ -232,7 +236,7 @@ public final class FactoryBenchmark {
         if (CULL_AB) {
             mc.player.setYRot(-90);
             mc.player.setXRot(phase==2?10:90);
-        } else if (nearView() || metroTest()) mc.player.setYRot(-90 + (float)(8*Math.sin(mc.player.tickCount*Math.PI/50)));
+        } else if (!BANK_AB && (nearView() || metroTest())) mc.player.setYRot(-90 + (float)(8*Math.sin(mc.player.tickCount*Math.PI/50)));
     }
 
     private static void configure() {
@@ -441,6 +445,7 @@ public final class FactoryBenchmark {
                     recording.enable("jdk.CPULoad").withPeriod(java.time.Duration.ofSeconds(1));
                     recording.start();
                 }
+                if(BANK_AB) bankTrial=new BankTrial(mc,phase);
                 if(CULL_AB) trial=new CullTrial(mc,phase);
                 times.clear();
                 stages.clear();
@@ -461,6 +466,7 @@ public final class FactoryBenchmark {
                 measuring = true;
                 return;
             }
+            if (bankTrial!=null) bankTrial.record(mc,now-start);
             if (trial!=null) trial.record(mc,now-start);
             if (uploads != null) uploads.record(now - start, now - last);
             times.add((now - last) * 1e-6);
@@ -473,12 +479,14 @@ public final class FactoryBenchmark {
                 if (Boolean.getBoolean("slopium.factorySustained")) seconds = 120;
                 else if (Boolean.getBoolean("slopium.factoryLong")) seconds = 60;
             }
+            if (BANK_AB) seconds=BankTrial.SECONDS;
             if (CULL_AB) seconds=CullTrial.SECONDS;
             if (now - start < seconds * 1_000_000_000L) return;
             if (uploads != null) {
                 uploads.close();
                 uploads = null;
             }
+            if (bankTrial!=null) { bankTrial.close();bankTrial=null; }
             if (trial!=null) { trial.close();trial=null; }
             var sorted = times.stream().mapToDouble(Double::doubleValue).sorted().toArray();
             int[] perSecond = new int[(int)seconds];
@@ -536,6 +544,7 @@ public final class FactoryBenchmark {
                 } else profile((phase == 1) != REVERSE);
             }
         } catch (Exception ex) {
+            if(bankTrial!=null)bankTrial.close();
             if(trial!=null)trial.close();
             if (uploads != null) uploads.close();
             throw new AssertionError("Factory trial failed", ex);

@@ -1,0 +1,28 @@
+package dev.slopium.mixin;
+
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.slopium.visibility.CreateDistanceControl;
+import dev.slopium.visibility.ScheduledTicker;
+import dev.slopium.visibility.TickCursor;
+import java.util.Iterator;
+import java.util.List;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.TickingBlockEntity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+@Mixin(Level.class)
+abstract class LevelTickerBankMixin {
+    @WrapOperation(method="tickBlockEntities", require=0, at=@At(value="INVOKE",
+        target="Ljava/util/List;iterator()Ljava/util/Iterator;"))
+    private Iterator<TickingBlockEntity> slopium$ready(List<TickingBlockEntity> list,
+            Operation<Iterator<TickingBlockEntity>> original) {
+        var it=original.call(list);
+        if(!((Object)this instanceof ClientLevel world) || !dev.slopium.client.Slopium.createAvailable()
+                || !CreateDistanceControl.bankActive(world)
+                || !world.tickRateManager().runsNormally()) return it;
+        return new TickCursor<>(it, t->t instanceof ScheduledTicker scheduled && scheduled.slopium$asleep());
+    }
+}

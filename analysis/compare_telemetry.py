@@ -1,4 +1,4 @@
-"""Compare Slopium Beta 30–34 archives by active time and by marker. Python 3.10+."""
+"""Compare Slopium Beta 30–35 archives by active time and by marker. Python 3.10+."""
 import argparse
 import csv
 import io
@@ -37,8 +37,8 @@ def summarize(frames, rows):
                         and int(table[k][index]) >= int(prev[index])]
         return round(stats.mean(deltas)/divisor, 3) if deltas else ""
 
-    def average_count(index):
-        counts = values("walls", index)
+    def average_count(index, kind="walls"):
+        counts = values(kind, index)
         return round(stats.mean(counts), 1) if counts else ""
 
     def median_ms(tick_count):
@@ -79,6 +79,12 @@ def summarize(frames, rows):
         "flywheel_render_ms": mean_ms(values("pipeline", 2)),
         "upload_ms": mean_ms(values("pipeline", 5)),
         "swap_ms": mean_ms(values("pipeline", 6)),
+        "bank_skipped_per_frame": counter_mean("bank", 1),
+        "cargo_protected_per_frame": counter_mean("bank", 2),
+        "budget_granted": average_count(3, "bank"),
+        "budget_limited": average_count(4, "bank"),
+        "budget_overdue": average_count(5, "bank"),
+        "budget_sync_ms": mean_ms(values("bank", 6)),
     }
 
 
@@ -94,7 +100,7 @@ def compare(path, radii, windows):
                     frames.append(row)
                 elif kind == "mark":
                     marks.append(int(row[0]) / 1e6)
-                elif kind in {"work", "gpu", "gpuStages", "gpuDraw", "pipeline", "cost", "paths", "walls"}:
+                elif kind in {"work", "gpu", "gpuStages", "gpuDraw", "pipeline", "cost", "paths", "walls", "bank"}:
                     rows[kind][row[0]] = row
     intervals = [("all", 0, float("inf"))]
     intervals.extend((f"{m:.3f} +/- {r}", m-r, m+r) for m in marks for r in radii)

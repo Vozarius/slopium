@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets="net.minecraft.world.level.chunk.LevelChunk$RebindableTickingBlockEntityWrapper")
-public abstract class ClientTickerPositionMixin {
+public abstract class ClientTickerPositionMixin implements dev.slopium.visibility.ScheduledTicker {
     @org.spongepowered.asm.mixin.Shadow private TickingBlockEntity ticker;
     @Unique private BlockPos slopium$fixed;
     @Unique private BlockEntity slopium$owner;
@@ -23,11 +23,16 @@ public abstract class ClientTickerPositionMixin {
     // Vanilla stores a final immutable BlockPos. Invalidate even on the null ticker.
     @Inject(method={"<init>","rebind"},at=@At("RETURN"))
     private void slopium$bind(CallbackInfo ci) {
+        if(slopium$gate!=null) slopium$gate.cancelAppointment();
         FixedClientTicker bound = ticker instanceof FixedClientTicker fixed ? fixed : null;
         slopium$owner = bound == null ? null : bound.slopium$clientOwner();
         slopium$fixed = bound == null ? null : bound.slopium$fixedPosition();
         slopium$gate = slopium$fixed == null || slopium$owner == null ? null :
             ((dev.slopium.visibility.TrackedBlockEntity)slopium$owner).slopium$tickGate();
+    }
+
+    @Override public boolean slopium$asleep() {
+        return slopium$gate!=null && dev.slopium.visibility.CreateDistanceControl.asleep(slopium$owner,slopium$fixed,slopium$gate);
     }
 
     // After vanilla removal, tick-rate and world checks, including outer mod hooks.

@@ -88,6 +88,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
                     .addOption(wall(builder, "animation_visibility", v -> c.occludeCreateAnimations = v, () -> c.occludeCreateAnimations, v -> c.animationAnyBlock = v, () -> c.animationAnyBlock, v -> c.freezeCreateAnimations = v, () -> c.freezeCreateAnimations, Slopium.loaded("create") && Slopium.loaded("flywheel")))
                     .addOption(bool(builder, "create_visuals", v -> c.throttleCreateVisuals = v, () -> c.throttleCreateVisuals, false, Slopium.loaded("create") && Slopium.loaded("flywheel")))
                     .addOption(integer(builder, "create_visual_distance", v -> c.createVisualDistance = v, () -> c.createVisualDistance, 24, 0, 512, 1))
+                    .addOption(integer(builder, "create_visual_budget", v -> c.createVisualBudgetUs = v, () -> c.createVisualBudgetUs, 0, 0, 5000, 50))
                     .addOption(integer(builder, "create_visual_interval", v -> c.createVisualInterval = v, () -> c.createVisualInterval, 3, 2, 10, 1))))
             .addPage(builder.createOptionPage().setName(text("page.factory"))
                 .addOptionGroup(builder.createOptionGroup().setName(text("group.factory_items"))
@@ -107,6 +108,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
                     .addOption(integer(builder, "tick_interval", v -> c.hiddenTickInterval = v, () -> c.hiddenTickInterval, 4, 2, 10, 1))
                     .addOption(integer(builder, "hidden_grace", v -> c.hiddenGraceTicks = v, () -> c.hiddenGraceTicks, 20, 10, 100, 10))
                     .addOption(integer(builder, "protected_distance", v -> c.protectedDistance = v, () -> c.protectedDistance, 24, 16, 64, 4))
+                    .addOption(bool(builder, "create_tick_bank", v -> c.tickerBank = v, () -> c.tickerBank, false, Slopium.loaded("create")))
                     .addOption(integer(builder, "create_tick_distance", v -> c.createTickDistance = v, () -> c.createTickDistance, 32, 0, 512, 1))
                     .addOption(integer(builder, "create_tick_interval", v -> c.createTickInterval = v, () -> c.createTickInterval, 4, 2, 20, 1))))
             .addPage(builder.createOptionPage().setName(text("page.world"))
@@ -178,7 +180,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
         java.util.Map.entry("factory_item_distance", "factory_items"), java.util.Map.entry("factory_bulb_distance", "factory_bulbs"),
         java.util.Map.entry("item_render_distance", "item_range"), java.util.Map.entry("item_lod_distance", "item_lod"),
         java.util.Map.entry("item_impostor_distance", "item_impostors"),
-        java.util.Map.entry("create_visual_distance", "create_visuals"), java.util.Map.entry("create_visual_interval", "create_visuals"),
+        java.util.Map.entry("create_visual_budget", "create_visuals"), java.util.Map.entry("create_visual_distance", "create_visuals"), java.util.Map.entry("create_visual_interval", "create_visuals"),
         java.util.Map.entry("light_cache", "indexed_lighting"), java.util.Map.entry("sable_light", "create_light"));
     private static String override(String key) {
         if (key.startsWith("particle") && !key.equals("particle_visibility")) return "particle_visibility";
@@ -201,7 +203,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
         if (key.equals("create_visibility") || key.startsWith("factory_") || key.equals("be_render_distance")) result.add(id("block_models"));
         if (key.startsWith("factory_")) result.add(id("create_visibility"));
         if (key.equals("factory_connection_distance")) result.add(id("factory_connection_mode"));
-        if (key.equals("tick_interval") || key.equals("hidden_grace") || key.equals("protected_distance") || key.equals("create_tick_distance") || key.equals("create_tick_interval")) result.add(id("create_tick_mode"));
+        if (key.equals("tick_interval") || key.equals("hidden_grace") || key.equals("protected_distance") || key.equals("create_tick_distance") || key.equals("create_tick_bank") || key.equals("create_tick_interval")) result.add(id("create_tick_mode"));
         return result.toArray(ResourceLocation[]::new);
     }
     private static boolean allowed(String key, net.caffeinemc.mods.sodium.api.config.ConfigState state) {
@@ -232,11 +234,11 @@ public final class SlopiumOptions implements ConfigEntryPoint {
         if (key.startsWith("factory_") && !Slopium.loaded("create")) return false;
         if (key.startsWith("create_visual_") && (!Slopium.loaded("create") || !Slopium.loaded("flywheel"))) return false;
         if (key.equals("factory_connection_distance")) return state.readEnumOption(id("factory_connection_mode"), Connections.class) == Connections.NEAR;
-        if (key.equals("tick_interval") || key.equals("hidden_grace") || key.equals("protected_distance") || key.equals("create_tick_distance") || key.equals("create_tick_interval")) {
+        if (key.equals("tick_interval") || key.equals("hidden_grace") || key.equals("protected_distance") || key.equals("create_tick_distance") || key.equals("create_tick_bank") || key.equals("create_tick_interval")) {
             if (!Slopium.loaded("create")) return false;
             TickMode mode = state.readEnumOption(id("create_tick_mode"), TickMode.class);
             if (key.equals("protected_distance")) return mode == TickMode.ENTITY_CULLING && Slopium.loaded("entityculling");
-            if (key.equals("create_tick_distance") || key.equals("create_tick_interval")) return mode == TickMode.DISTANCE;
+            if (key.equals("create_tick_distance") || key.equals("create_tick_bank") || key.equals("create_tick_interval")) return mode == TickMode.DISTANCE;
             return mode == TickMode.OPAQUE || mode == TickMode.ANY || mode == TickMode.ENTITY_CULLING && Slopium.loaded("entityculling");
         }
         return true;

@@ -75,6 +75,8 @@ public final class SlopiumConfig {
     public volatile boolean throttleCreateVisuals = false;
     public volatile int createVisualDistance = 24;
     public volatile int createVisualInterval = 3;
+    public volatile int createVisualBudgetUs = 0;
+    public volatile boolean tickerBank = false;
     public volatile boolean particleBudget = false;
     public volatile int particlesPerTick = 128;
     public volatile boolean disableTextureInterpolation = false;
@@ -249,6 +251,7 @@ public final class SlopiumConfig {
         createTickInterval = Math.clamp(createTickInterval, 2, 20);
         itemImpostorDistance = Math.clamp(itemImpostorDistance, 0, 512);
         createVisualDistance = Math.clamp(createVisualDistance, 0, 512);
+        createVisualBudgetUs = Math.clamp(createVisualBudgetUs,0,5000);
         createVisualInterval = Math.clamp(createVisualInterval, 2, 10);
         particlesPerTick = Math.clamp(particlesPerTick, 0, 1024);
         flywheelFullRateDistance = Math.clamp(flywheelFullRateDistance, 0, 512);

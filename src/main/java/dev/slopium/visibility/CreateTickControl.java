@@ -28,7 +28,7 @@ public final class CreateTickControl {
         var cullable = (Cullable) be;
         if (config.diagnostics) SlopiumStats.eligibleTicksChecked++;
         if (level != client.level || client.player == null || client.isPaused()
-                || smart.isVirtual() || !((CreateState) be).slopium$initialized()) {
+                || smart.isVirtual() || CreateDistanceControl.cargo(be) || !((CreateState) be).slopium$initialized()) {
             tracked.slopium$resetHiddenState();
             if (config.diagnostics) SlopiumStats.tickNotReady++;
             return false;

@@ -78,7 +78,7 @@ public final class CreateWallControl {
         if (level == null || !level.isClientSide) return false;
         var mc = Minecraft.getInstance();
         var tracked = (TrackedBlockEntity)be;
-        if (mc.player == null || mc.isPaused() || !((CreateState)be).slopium$initialized()
+        if (mc.player == null || mc.isPaused() || CreateDistanceControl.cargo(be) || !((CreateState)be).slopium$initialized()
                 || be.getBlockPos().distToCenterSqr(mc.player.position()) <= 16 || !Boolean.TRUE.equals(decisionSelected(be, c.tickAnyBlock))) {
             tracked.slopium$resetHiddenState(); return false;
         }

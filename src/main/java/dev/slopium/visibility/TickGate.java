@@ -5,10 +5,26 @@ public final class TickGate {
     private long hiddenSince = Long.MIN_VALUE;
     private long wakeUntil = Long.MIN_VALUE;
 
-    public void resetHidden() { hiddenSince = Long.MIN_VALUE; }
+    long scheduled=Long.MIN_VALUE, due, revision;
+    int period;
+    Object state;
+
+    public void cancelAppointment() { scheduled=Long.MIN_VALUE; state=null; }
+    void schedule(long tick,int interval,int phase,long selection,Object blockState) {
+        scheduled=tick;
+        period=interval;
+        due=tick+interval-Math.floorMod(tick+phase,interval);
+        revision=selection;
+        state=blockState;
+    }
+    boolean asleep(long tick) {
+        return scheduled!=Long.MIN_VALUE && tick>scheduled && tick<due;
+    }
+    public void resetHidden() { hiddenSince = Long.MIN_VALUE; cancelAppointment(); }
 
     public void wake(long tick, int grace) {
         hiddenSince = Long.MIN_VALUE;
+        cancelAppointment();
         wakeUntil = tick + grace;
     }
 

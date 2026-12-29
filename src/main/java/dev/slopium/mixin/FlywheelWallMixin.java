@@ -38,6 +38,7 @@ public abstract class FlywheelWallMixin {
     @Shadow @Final private VisualManagerImpl<BlockEntity,BlockEntityStorage> blockEntities;
     @Inject(method="beginFrame",at=@At(value="INVOKE",target="Ldev/engine_room/flywheel/impl/task/Flag;lower()V"))
     private void slopium$beforeFrame(dev.engine_room.flywheel.api.backend.RenderContext context,CallbackInfo ci) {
+        dev.slopium.visibility.VisualBudget.begin(dev.slopium.client.Slopium.frame());
         var camera=context.camera().getPosition();
         dev.slopium.visibility.VisibilityPool.captureCamera(context.modelView(),context.projection(),camera);
         dev.slopium.visibility.VisibilityPool.process(camera);

@@ -17,7 +17,38 @@ public final class CreateDistanceControl {
 
     private static Batch current;
     private static BlockEntity approved;
-    public static long earlyDeferrals;
+    public static long earlyDeferrals, bankSkipped, cargoTicks;
+    private static boolean bank;
+
+    public static boolean bankActive(net.minecraft.client.multiplayer.ClientLevel world) {
+        return bank && current!=null && current.world==world;
+    }
+
+    // Validate the actual binding, selection, wakeups and the current distance band.
+    // Moving to a different band immediately returns to the ordinary decision.
+    public static boolean asleep(BlockEntity be,net.minecraft.core.BlockPos pos,TickGate gate) {
+        Batch b=current;
+        if(b==null || !gate.asleep(b.tick) || b.world!=be.getLevel() || be.isRemoved()
+                || be.getBlockState()!=gate.state || gate.revision!=ProcessedBlocks.revision()
+                || pos.equals(b.target) || !((CreateState)be).slopium$initialized()
+                || ((SmartBlockEntity)be).isVirtual() || b.column.protects(b.world,pos)) return false;
+        double distance=pos.distToCenterSqr(b.eye);
+        if(be instanceof com.simibubi.create.content.kinetics.belt.BeltBlockEntity belt && belt.isController()) return false;
+        if(distance<=b.radiusSq || pos.distToCenterSqr(b.player)<=64
+                || gate.period!=(b.city ? TickGate.cityInterval(distance,b.interval) : b.interval)) return false;
+        if(b.diagnostics) { bankSkipped++; SlopiumStats.distanceCreateTicksSkipped++; }
+        return true;
+    }
+
+    public static boolean cargo(BlockEntity be) {
+        if(!(be instanceof com.simibubi.create.content.kinetics.belt.BeltBlockEntity belt)
+                || !belt.isController() || belt.beltLength==0) return false;
+        var inventory=belt.getInventory();
+        if(inventory==null) return true;
+        var pending=(dev.slopium.mixin.BeltInventoryAccess)inventory;
+        return !inventory.getTransportedItems().isEmpty() || inventory.getLazyClientItem()!=null
+            || !pending.slopium$pendingInsertion().isEmpty() || !pending.slopium$pendingRemoval().isEmpty();
+    }
 
     public static boolean defer(BlockEntity be, net.minecraft.core.BlockPos fixed, TickGate gate) {
         Batch batch = current;
@@ -68,6 +99,7 @@ public final class CreateDistanceControl {
         var c = SlopiumConfig.get();
         if (!c.enabled || !c.distanceCreateTicks || c.occludeCreateTicks || c.freezeCreateClientTicks) return;
         current = snapshot(world,c);
+        bank=current!=null && current.direct && c.tickerBank && SableGuard.columnBounds();
     }
 
     private static Batch snapshot(net.minecraft.client.multiplayer.ClientLevel world, SlopiumConfig c) {
@@ -77,10 +109,10 @@ public final class CreateDistanceControl {
         var target = client.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit ? hit.getBlockPos() : null;
         return new Batch(world,world.getGameTime(),client.gameRenderer.getMainCamera().getPosition(),
             client.player.position(),target,radius*radius,c.cityCadence,c.createTickInterval,
-            TickGate.grace(c.cityCadence,c.createTickInterval,c.hiddenGraceTicks),c.diagnostics,c.batchCreateTicks,new Column());
+            TickGate.grace(c.cityCadence,c.createTickInterval,c.hiddenGraceTicks),c.diagnostics,c.batchCreateTicks || c.tickerBank,new Column());
     }
 
-    public static void end() { current = null; approved = null; }
+    public static void end() { current = null; approved = null; bank=false; }
 
     public static boolean skip(BlockEntity be, SlopiumConfig c) {
         return ProcessedBlocks.allows(be) && skipSelected(be, c);
@@ -119,8 +151,16 @@ public final class CreateDistanceControl {
             gate.resetHidden();
             return false;
         }
+        if(cargo(be)) {
+            if(batch.diagnostics) cargoTicks++;
+            gate.resetHidden();
+            return false;
+        }
         int interval = batch.city ? TickGate.cityInterval(distanceSq,batch.interval) : batch.interval;
         boolean skip = gate.skip(batch.tick,true,batch.grace,interval,pos.hashCode());
+        // Controllers can receive a new stack between two packets. Never park them.
+        if(bank && skip && batch==current && !(be instanceof com.simibubi.create.content.kinetics.belt.BeltBlockEntity belt && belt.isController()))
+            gate.schedule(batch.tick,interval,pos.hashCode(),ProcessedBlocks.revision(),be.getBlockState());
         if (skip && batch.diagnostics) SlopiumStats.distanceCreateTicksSkipped++;
         return skip;
     }

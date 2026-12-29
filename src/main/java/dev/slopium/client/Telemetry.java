@@ -223,6 +223,7 @@ public final class Telemetry {
         info.put("schema",List.of(
             "frame: endUs id intervalUs renderUs tickUs ticks menu paused focused yaw pitch sourceFps outputFps generatedTotal stage=deltaUs...",
             "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs lightTextureUs cumulativeFarLists cumulativeFarEntries",
+            "bank: frameId cumulativeParkedTicks cumulativeProtectedBeltTicks granted limited overdue synchronousUs",
             "work: frameId xaeroProcessUs cumulativeFlywheelCullUs cumulativeCellTests cumulativeObjectTestsAvoided cumulativeObjectTests (counters require diagnostics)",
             "screen: frameId screenClass (no text or title)",
             "dispatch: frameId cumulativeEarlyDeferrals cumulativeFarGlobalEntries (diagnostics)",
@@ -349,6 +350,9 @@ public final class Telemetry {
             +"\t"+ticks+"\t"+menu+"\t"+mc.isPaused()+"\t"+mc.isWindowActive()+"\t"+cam.getYRot()+"\t"+cam.getXRot()
             +"\t"+Math.round(fps.source())+"\t"+Math.round(fps.output())+"\t"+fps.generated()+stages);
         if (mc.screen != null) row("screen\t"+frame+"\t"+mc.screen.getClass().getName());
+        if(Slopium.createAvailable()) row("bank\t"+frame+"\t"+dev.slopium.visibility.CreateDistanceControl.bankSkipped
+            +"\t"+dev.slopium.visibility.CreateDistanceControl.cargoTicks+"\t"
+            +dev.slopium.visibility.VisualBudget.report(Slopium.frame()));
         row("work\t"+frame+"\t"+mapNs/1000+"\t"+SlopiumStats.flywheelCullNanos/1000+"\t"
             +SlopiumStats.cellTests+"\t"+SlopiumStats.cellSkips+"\t"+SlopiumStats.cameraChecks);
         row("cost\t"+frame+"\t"+entityNs/1000+"\t"+blockNs/1000+"\t"+particleNs/1000+"\t"
