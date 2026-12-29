@@ -4,6 +4,8 @@ import dev.engine_room.flywheel.api.visual.*;
 import dev.slopium.client.*;
 import dev.slopium.mixin.*;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -21,7 +23,7 @@ public final class FlywheelCullingIndex {
     private Iterator<Entry> restoring;
     private final WindowPlane window = new WindowPlane();
     private final ArrayList<Entry> dense = new ArrayList<>();
-    private boolean windowChanged;
+    private boolean windowChanged, directWindows;
     private int behindWindow;
     private net.minecraft.core.BlockPos focus;
     private net.minecraft.core.Direction.Axis normal;
@@ -32,6 +34,7 @@ public final class FlywheelCullingIndex {
     private net.minecraft.world.phys.Vec3 lastEye;
     private long lastCamera=Long.MIN_VALUE,lastGeometry=Long.MIN_VALUE;
     private int supported;
+    private long pass, stableSince;
     private boolean nativeDepth, gpuModels, sharedAnimationProof, cameraDependentPass;
 
     private static final class Entry extends RecheckQueue.Node<Entry> {
@@ -44,7 +47,10 @@ public final class FlywheelCullingIndex {
         boolean alive=true, paused, supported, cameraDependent;
         int slot=-1;
         boolean window;
-        long checked=-1;
+        long checked=-1, lastPass=-1;
+        // Only a previously proven full shadow can bypass an unrelated world edit.
+        net.minecraft.world.phys.AABB proofBounds;
+        long proofGeneration=-1, proofRevision, blockerColumn, targetColumn;
         String reason="not checked";
         Entry(Visual stored) { this.stored=stored; }
     }
@@ -82,7 +88,7 @@ public final class FlywheelCullingIndex {
             e.visual=visual; e.state=state; e.supported=true; supported++;
             due.add(e,0,RecheckQueue.Delay.NEW);
         }
-        if(e.supported) { e.slot=dense.size(); dense.add(e); }
+        if(e.supported) { e.targetColumn=column(e.block.getBlockPos()); e.slot=dense.size(); dense.add(e); }
         entries.put(stored,e);
         if(SlopiumConfig.get().diagnostics) {
             SlopiumStats.flywheelRegistered++;
@@ -144,13 +150,26 @@ public final class FlywheelCullingIndex {
         } else windowChanged=window.update(mc.level,focus,normal,eye);
     }
 
-    private boolean covered(Entry e, net.minecraft.world.phys.Vec3 eye) {
+    private boolean coveredCandidate(Entry e, net.minecraft.world.phys.Vec3 eye) {
         var pos=e.block.getBlockPos();
-        return window.active() && window.candidate(pos) && pos.distToCenterSqr(eye)<=128*128
-            && pos.distToCenterSqr(eye)>.0001 && window.covers(CreateWallControl.bounds(e.block));
+        double distance=pos.distToCenterSqr(eye);
+        return distance<=128*128 && distance>.0001 && window.covers(CreateWallControl.bounds(e.block));
+    }
+
+    private static long column(BlockPos pos) {
+        return ChunkPos.asLong(pos.getX() >> 4,pos.getZ() >> 4);
+    }
+
+    // WindowPlane tracks its own four columns. A single-block proof also
+    // depends on the neighbouring slice, covered by invalidate's two-block halo.
+    private boolean unchangedShadow(Entry e, long generation) {
+        return e.proofGeneration==generation && !SableGuard.failed()
+            && VisibilityGeometry.version(e.targetColumn)<=e.proofRevision
+            && (e.window || VisibilityGeometry.version(e.blockerColumn)<=e.proofRevision);
     }
 
     private void restore(Entry e) {
+        e.proofGeneration=-1;
         setWindow(e,false);
         if(e.visibility!=null) { e.visibility.restore(); e.visibility=null; }
         e.paused=false;e.cameraDependent=false;
@@ -167,19 +186,29 @@ public final class FlywheelCullingIndex {
         // wall proof, neither decision consumes a second CPU frustum test.
         cameraDependentPass=c.cameraCulling && (!nativeDepth ||
             (c.occludeCreateAnimations && !c.freezeCreateAnimations && !sharedAnimationProof));
+        // In dense indirect scenes a second CPU sweep of opaque terrain costs
+        // more than the native depth pass. Keep the explicit glass mask, but
+        // don't enqueue thousands of rays to reproduce the GPU's decisions.
+        directWindows=nativeDepth && sharedAnimationProof && c.flywheelAnyBlock
+            && c.cameraCulling && c.occludeCreateAnimations && c.throttleCreateVisuals
+            && !c.disableFlywheelRendering && !c.freezeCreateAnimations
+            && entries.size()>=(directWindows ? 3072 : 4096);
         SlopiumStats.flywheelNativeDepth=nativeDepth;
         SlopiumStats.flywheelGpuModels=gpuModels;
         boolean active=c.enabled&&(c.disableFlywheelRendering||(c.occludeFlywheel&&!gpuModels)||c.occludeCreateAnimations||c.freezeCreateAnimations||(c.cameraCulling&&!nativeDepth));
         if(!active && altered.isEmpty() && changes.isEmpty()) return;
         long started=System.nanoTime(), frame=Slopium.frame();
+        pass++;
         BUDGET.begin(frame);
         boolean reserved=false;
+        long visibleThrough=frame, ownedThrough=frame;
         var mc=Minecraft.getInstance();
         int nextPolicy=(c.enabled?1:0)|(c.occludeFlywheel?2:0)|(c.occludeCreateAnimations?4:0)|(c.freezeCreateAnimations?8:0)
-            |(c.flywheelAnyBlock?16:0)|(c.animationAnyBlock?32:0)|(nativeDepth?64:0)|(gpuModels?128:0)|(c.cameraCulling?256:0)|(c.disableFlywheelRendering?512:0)|(c.visibleSections?1024:0);
+            |(c.flywheelAnyBlock?16:0)|(c.animationAnyBlock?32:0)|(nativeDepth?64:0)|(gpuModels?128:0)|(c.cameraCulling?256:0)|(c.disableFlywheelRendering?512:0)|(c.visibleSections?1024:0)|(directWindows?2048:0);
         try {
             if(policy!=nextPolicy || world!=mc.level || selectionRevision!=ProcessedBlocks.revision()) {
                 focus=null;window.clear();
+                stableSince=frame;
                 policy=nextPolicy;world=mc.level;selectionRevision=ProcessedBlocks.revision();
                 if(restoring==null && !altered.isEmpty()) restoring=altered.iterator();
             }
@@ -199,13 +228,32 @@ public final class FlywheelCullingIndex {
             focusWindow(mc,eye,active && c.occludeFlywheel && c.flywheelAnyBlock && !gpuModels
                 && !c.disableFlywheelRendering && nativeDepth);
             boolean sceneChanged=moved||windowChanged||geometry!=lastGeometry;
+            // No new rays for a stable, already visible model every 20 frames.
+            // Keep the first refresh after the last edit (the ray is asynchronous).
+            // A new eye, policy, camera or world edit wakes the original queue immediately.
+            if(sceneChanged || camera!=lastCamera || !sharedAnimationProof || !nativeDepth
+                    || c.disableFlywheelRendering || c.freezeCreateAnimations || !SableGuard.columnBounds())
+                stableSince=frame;
+            visibleThrough=Math.min(frame,Math.max(stableSince+RecheckQueue.Delay.VISIBLE.frames,frame-60));
+            // OwnedInstances.track hides new and transferred handles immediately.
+            // A frozen owner with a proven shadow needs only a maintenance sweep.
+            // Camera/geometry changes still reveal synchronously before this queue.
+            if(!moved && !windowChanged && sharedAnimationProof && nativeDepth
+                    && !cameraDependentPass && SableGuard.columnBounds() && !SableGuard.failed())
+                ownedThrough=frame-40;
             boolean needsReveal=(!c.disableFlywheelRendering&&((c.occludeFlywheel&&!gpuModels)||(c.cameraCulling&&!nativeDepth)))
                 ||(c.occludeCreateAnimations&&!c.freezeCreateAnimations);
             if(needsReveal&&(sceneChanged||(cameraDependentPass&&camera!=lastCamera))){
+                long generation=VisibilityGeometry.generation();
+                boolean localEdit=!moved && !windowChanged && !cameraDependentPass
+                    && geometry!=lastGeometry && mc.player!=null && sharedAnimationProof
+                    && SableGuard.columnBounds() && !SableGuard.protects(mc.level,BlockPos.containing(eye));
                 var it=altered.iterator();
                 while(it.hasNext()){
                     Entry e=it.next();
                     if(!sceneChanged&&!e.cameraDependent)continue;
+                    if(localEdit && e.block.getLevel()==mc.level && unchangedShadow(e,generation)
+                            && e.proofBounds==CreateWallControl.bounds(e.block)) continue;
                     evaluate(e,c,frame,true);
                     if(e.visibility==null&&!e.paused)it.remove();
                     // Keep its existing hide-queue slot. Revealing needs no reordering.
@@ -239,17 +287,22 @@ public final class FlywheelCullingIndex {
             if(window.active() && (moved||windowChanged)) {
                 for(int i=0;i<dense.size();i++) {
                     Entry e=dense.get(i);
-                    if(e.window || e.block.getLevel()!=mc.level || !window.candidate(e.block.getBlockPos())) continue;
+                    // The reveal pass already projected every altered visual for this view.
+                    if(e.lastPass==pass || e.block.getLevel()!=mc.level || !window.candidate(e.block.getBlockPos())) continue;
                     if(c.diagnostics) SlopiumStats.windowChecks++;
-                    evaluate(e,c,frame,false);
+                    // A missed window projection is not a reason to run the full
+                    // owner/animation path or queue another ray outside its budget.
+                    evaluate(e,c,frame,false,true);
                 }
             }
+            if(directWindows && !window.active()) return;
             Entry e;
-            while((e=due.ready(frame))!=null && (BUDGET.take() || RESERVE.take())) {
+            while((e=due.ready(frame,visibleThrough,ownedThrough))!=null && (BUDGET.take() || RESERVE.take())) {
                 due.remove(e);
                 if(!e.alive) continue;
                 evaluate(e,c,frame,false);
                 due.add(e,frame,e.reason.equals("deferred") ? RecheckQueue.Delay.RETRY
+                    : e.owner!=null && e.visibility!=null && e.paused && e.proofGeneration!=-1 ? RecheckQueue.Delay.OWNED
                     : e.visibility!=null || e.paused ? RecheckQueue.Delay.HIDDEN : RecheckQueue.Delay.VISIBLE);
             }
         } finally {
@@ -263,11 +316,14 @@ public final class FlywheelCullingIndex {
                 SlopiumStats.windowHidden=behindWindow;
                 SlopiumStats.flywheelTracked=entries.size();SlopiumStats.flywheelSupported=supported;
                 SlopiumStats.flywheelAltered=altered.size();
-                if(restoring!=null || due.ready(frame)!=null || !changes.isEmpty()) SlopiumStats.flywheelBudgetYields++;
+                if(restoring!=null || ((!directWindows || window.active()) && due.ready(frame,visibleThrough,ownedThrough)!=null) || !changes.isEmpty()) SlopiumStats.flywheelBudgetYields++;
             }
         }
     }
     private void evaluate(Entry e,SlopiumConfig c,long frame,boolean reveal) {
+        evaluate(e,c,frame,reveal,false);
+    }
+    private void evaluate(Entry e,SlopiumConfig c,long frame,boolean reveal,boolean windowOnly) {
         if(!ProcessedBlocks.allows(e.block)){restore(e);if(!reveal)altered.remove(e);e.reason="excluded by block filter";return;}
         if(c.diagnostics) SlopiumStats.flywheelVisualsChecked++;
         var mc=Minecraft.getInstance();
@@ -278,12 +334,14 @@ public final class FlywheelCullingIndex {
         }
         boolean outside=cameraDependentPass && CreateWallControl.outsideChecked(e.block);
         e.cameraDependent=outside;
-        boolean throughWindow=window.active() && covered(e,mc.gameRenderer.getMainCamera().getPosition())
+        boolean throughWindow=(windowOnly || window.active() && window.candidate(e.block.getBlockPos()))
+            && coveredCandidate(e,mc.gameRenderer.getMainCamera().getPosition())
             && !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
                 && hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK && hit.getBlockPos().equals(e.block.getBlockPos()));
+        if(windowOnly && !throughWindow) return;
         if(throughWindow && !e.window && c.diagnostics) SlopiumStats.windowHits++;
         setWindow(e,throughWindow);
-        Boolean hidden=throughWindow||c.disableFlywheelRendering?Boolean.TRUE:outside&&!nativeDepth?Boolean.TRUE:c.occludeFlywheel&&!gpuModels?CreateWallControl.modelChecked(e.block,c.flywheelAnyBlock,false):Boolean.FALSE;
+        Boolean hidden=throughWindow||c.disableFlywheelRendering?Boolean.TRUE:outside&&!nativeDepth?Boolean.TRUE:c.occludeFlywheel&&!gpuModels&&!directWindows?CreateWallControl.modelChecked(e.block,c.flywheelAnyBlock,false):Boolean.FALSE;
         final Boolean paused;
         if(c.freezeCreateAnimations) {
             paused=Boolean.TRUE; // Protected and virtual blocks returned above.
@@ -293,13 +351,26 @@ public final class FlywheelCullingIndex {
                 ?hidden:CreateWallControl.modelChecked(e.block,c.animationAnyBlock,outside);
         } else { paused=Boolean.FALSE; }
         e.checked=frame;
+        e.lastPass=pass;
+        e.proofGeneration=-1;
+        if(sharedAnimationProof && nativeDepth && !c.disableFlywheelRendering && Boolean.TRUE.equals(hidden)
+                && SableGuard.columnBounds() && !SableGuard.failed()) {
+            var blocker=throughWindow ? null : VisibilityPool.witness(((TrackedBlockEntity)e.block).slopium$visibility(),c.flywheelAnyBlock);
+            if(throughWindow || blocker!=null) {
+                if(blocker!=null) e.blockerColumn=column(blocker);
+                e.proofBounds=CreateWallControl.bounds(e.block);
+                e.proofGeneration=VisibilityGeometry.generation();
+                e.proofRevision=VisibilityGeometry.revision();
+            }
+        }
         boolean deferred=hidden==null||paused==null;
         if(hidden==null)hidden=false;
         // Never keep a stale model/CPU pause merely because the background trace queue is busy.
         boolean pause=Boolean.TRUE.equals(paused);
         e.reason=throughWindow?"window":deferred?"deferred":hidden?"hidden":pause?"animation paused":"visible / protected";
-        // Avoid publishing the same volatile worker state on each camera movement.
-        if (!reveal || e.paused!=pause) {
+        // An owner retains its state until explicitly restored. Fallback visuals
+        // still refresh on schedule, including external replacement instances.
+        if (e.paused!=pause || !reveal && e.owner==null) {
             e.state.slopium$setOccludedUntil(pause,frame,Long.MAX_VALUE);
             e.paused=pause;
         }
@@ -315,7 +386,7 @@ public final class FlywheelCullingIndex {
         Entry e=byBlock.get(block);
         if(e==null) return "Flywheel: not registered yet / no visual";
         String renderer=nativeDepth?"indirect (native GPU depth)":"CPU fallback";
-        String modelPolicy=gpuModels?"native GPU; GPU result not read back":"Slopium CPU / settings";
+        String modelPolicy=directWindows?"native GPU + nearby window mask":gpuModels?"native GPU; GPU result not read back":"Slopium CPU / settings";
         Visual inner=unwrap(e.stored);
         return "Flywheel: backend="+renderer+" | models="+modelPolicy+" | "+(inner==null?"unknown wrapper":inner.getClass().getName())+" | supported="+e.supported
             +" | state="+e.reason+" | age="+(e.checked<0?"never":Slopium.frame()-e.checked)+" frames";

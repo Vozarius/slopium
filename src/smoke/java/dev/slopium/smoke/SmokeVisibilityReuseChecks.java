@@ -47,6 +47,12 @@ final class SmokeVisibilityReuseChecks {
         level.wall=Blocks.AIR.defaultBlockState();VisibilityGeometry.invalidate(new BlockPos(4,0,0));
         CreateOcclusion.hidden(target,eye,true);SmokeVisibilityPoolChecks.pump(frame,eye);
         if(CreateOcclusion.hidden(target,eye,true))throw new AssertionError("Local edit reused a stale path");
+        rays=SlopiumStats.visibilityRays;
+        for(int i=0;i<64;i++) {
+            if(CreateOcclusion.hidden(target,eye,true))throw new AssertionError("Open corridor hidden");
+            step(frame,eye);
+        }
+        if(SlopiumStats.visibilityRays!=rays)throw new AssertionError("Retraced stable open corridor");
         level.wall=Blocks.STONE.defaultBlockState();VisibilityGeometry.chunk(0,0);
         CreateOcclusion.hidden(target,eye,true);SmokeVisibilityPoolChecks.pump(frame,eye);
         if(!CreateOcclusion.hidden(target,eye,true))throw new AssertionError("Chunk change reused a stale path");

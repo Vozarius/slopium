@@ -54,6 +54,7 @@ final class WindowPlane {
         boolean changed=(epoch!=revision || !pos.equals(origin) || a!=axis) && changed(pos,a);
         epoch=revision;
         if(changed) {
+            boolean same=valid && pos.equals(origin) && a==axis;
             origin=pos.immutable(); axis=a;
             valid=false;
             if(!level.hasChunkAt(pos) || SableGuard.protects(level,pos)) return true;
@@ -76,9 +77,12 @@ final class WindowPlane {
                     if(s.getFluidState().isEmpty() && solidSlice(OccluderShapes.volume(s,level,p,true),a))
                         row|=1<<(i+4);
                 }
+                same &= rows[j+4]==row;
                 rows[j+4]=row;
             }
             valid=true;
+            // A dirty column need not change any coverage bits (e.g. a belt below the glass).
+            changed=!same;
         }
         ed=(a==0?eye.x:a==1?eye.y:eye.z)-d;
         eu=(a==0?eye.y:a==1?eye.z:eye.x)-u;

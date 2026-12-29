@@ -92,6 +92,9 @@ public final class VisibilityPool {
         frustum.prepare(eye.x,eye.y,eye.z);
         if(c.cameraCulling)cameraFrustum=frustum;
     }
+    static boolean closedViewport() {
+        return DistantWall.covered(viewMatrix,projectionMatrix,viewEye);
+    }
     public static boolean cameraReady(){return cameraFrustum!=null&&cameraFrame==Slopium.frame()&&world==Minecraft.getInstance().level;}
     /** Camera and wall results occupy the same entry, but have independent lifetimes. */
     public static boolean outsideCamera(Vec3 point,boolean mechanism,net.minecraft.world.phys.AABB bounds) {
@@ -213,6 +216,13 @@ public final class VisibilityPool {
         return CreateOcclusion.decision(handle,eye,any)==null ? null : Boolean.FALSE;
     }
 
+    // Called immediately after a positive model proof, on the render thread.
+    static BlockPos witness(Handle handle, boolean any) {
+        Entry e=handle.entry;
+        if(e==null || !e.live || handle.generation!=generation) return null;
+        return any ? e.anyWitness : e.witness;
+    }
+
     /** Re-prove a hidden MODEL against its remembered blocker, never against an old centre-ray result.
      * Unknown/partial bounds stay visible. A nearer glass pane must survive an opaque query. */
     public static boolean provesHidden(Handle handle,Vec3 eye,boolean any,net.minecraft.world.phys.AABB bounds){
@@ -275,8 +285,11 @@ public final class VisibilityPool {
         }
     }
     private static boolean unchanged(Entry e,Vec3 eye,long generation) {
+        // An unchanged clear mechanism ray can only keep geometry visible.
+        // Never extend a positive obstruction or a particle's lifetime this way.
+        long lifetime=e.key.mechanism && (e.result&e.wanted)==0 ? 120 : 20;
         if(!e.pathValid||generation!=e.geometryGeneration||(e.knownMask&e.wanted)!=e.wanted
-            ||processed-e.traced>=20||!eye.equals(e.eye)||!e.point.equals(e.samplePoint)) return false;
+            ||processed-e.traced>=lifetime||!eye.equals(e.eye)||!e.point.equals(e.samplePoint)) return false;
         for(int i=0;i<e.pathCount;i++) if(VisibilityGeometry.version(e.columns[i])!=e.versions[i]) return false;
         return true;
     }

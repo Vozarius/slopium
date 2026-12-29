@@ -67,6 +67,7 @@
     "FlywheelOwnershipMixin",
     "FlywheelUpdatePolicyMixin",
     "InstanceOwnershipMixin",
+    "DistantRenderTimerMixin",
     "SectionDrawMixin",
     "SodiumSectionAccess",
     "SectionManagerAccess",

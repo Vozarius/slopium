@@ -70,6 +70,19 @@ final class WindowReplay {
                 LogUtils.getLogger().info("FACTORY window thin={} firstVisuals={} actualHiddenHandles={} firstUs={}",
                     thin,hidden,instances,elapsed/1000);
                 if(hidden==0 || instances==0) throw new AssertionError("Empty window replay");
+                // Keep the eye fixed. Neither a remote edit nor a dirty column
+                // with identical coverage should restart the entire window pass.
+                var stats=Class.forName("dev.slopium.client.SlopiumStats");
+                var checks=stats.getField("windowChecks");
+                var invalidate=Class.forName("dev.slopium.visibility.VisibilityGeometry").getMethod("invalidate",BlockPos.class);
+                for(var dirty:new BlockPos[]{p.offset(1024,0,0),p.below(32)}) {
+                    long previous=checks.getLong(null);
+                    invalidate.invoke(null,dirty);
+                    check.invoke(index,true);
+                    if(checks.getLong(null)!=previous || (int)field(index,"behindWindow")!=hidden)
+                        throw new AssertionError("Unchanged window projection rebuilt");
+                }
+                LogUtils.getLogger().info("FACTORY unchanged wall survived remote and same-column edits");
                 mc.level.setBlock(p,Blocks.AIR.defaultBlockState(),18);
                 check.invoke(index,true);
                 if((int)field(index,"behindWindow")!=0) throw new AssertionError("Removed window retained");

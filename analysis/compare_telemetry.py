@@ -1,4 +1,4 @@
-"""Compare Slopium Beta 30–32 archives by active time and by marker. Python 3.10+."""
+"""Compare Slopium Beta 30–34 archives by active time and by marker. Python 3.10+."""
 import argparse
 import csv
 import io
@@ -24,10 +24,18 @@ def summarize(frames, rows):
             samples[stage].append(duration)
 
     def values(kind, index):
-        return [int(row[index]) for key, row in rows[kind].items() if key in ids]
+        return [int(row[index]) for key, row in rows[kind].items() if key in ids and len(row)>index]
 
     def mean_ms(values):
         return round(stats.mean(values) / 1000, 3) if values else ""
+
+    def counter_mean(kind, index, divisor=1):
+        table = rows[kind]
+        deltas = [int(table[k][index])-int(prev[index]) for k in ids
+                        if k in table and len(table[k]) > index
+                        and (prev := table.get(str(int(k)-1))) and len(prev)>index
+                        and int(table[k][index]) >= int(prev[index])]
+        return round(stats.mean(deltas)/divisor, 3) if deltas else ""
 
     def average_count(index):
         counts = values("walls", index)
@@ -59,6 +67,10 @@ def summarize(frames, rows):
         "gpu_be_ms": mean_ms(values("gpuStages", 4)),
         "gpu_sodium_solid_ms": mean_ms([v for v in values("gpuDraw", 1) if v >= 0]),
         "gpu_flywheel_ms": mean_ms([v for v in values("gpuDraw", 2) if v >= 0]),
+        "gpu_dh_ms": mean_ms([v for v in values("gpuDraw", 3) if v >= 0]),
+        "index_ms": counter_mean("work", 2, 1000),
+        "pool_ms": counter_mean("walls", 11, 1000),
+        "skipped_dh_draws_per_frame": counter_mean("walls", 12),
         "tracked_visuals": average_count(1),
         "altered_visuals": average_count(3),
         "window_visuals": average_count(4),

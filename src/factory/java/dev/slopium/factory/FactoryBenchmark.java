@@ -54,8 +54,19 @@ public final class FactoryBenchmark {
     private static boolean cityTest() { return MODE.equals("city") || metroTest(); }
     private static boolean panelTest() { return MODE.equals("panels") || nearView(); }
     private boolean panelView;
+    private static final boolean CULL_AB=triple() && Boolean.getBoolean("slopium.factoryCullAB");
+    private CullTrial trial;
     private static final boolean REVERSE = metroTest() && Boolean.getBoolean("slopium.factoryReverse");
     private void profile(boolean city) throws Exception {
+        if (CULL_AB) {
+            var mc=Minecraft.getInstance();
+            CullTrial.wall(mc,phase==1 ? net.minecraft.world.level.block.Blocks.GLASS : net.minecraft.world.level.block.Blocks.AIR);
+            if(phase==2) {
+                var server=Objects.requireNonNull(mc.getSingleplayerServer());
+                server.execute(()->server.getPlayerList().getPlayers().getFirst().teleportTo(59.8,193,123.5));
+            }
+            return;
+        }
         if (triple()) {
             var server = Objects.requireNonNull(Minecraft.getInstance().getSingleplayerServer());
             server.execute(() -> server.getPlayerList().getPlayers().getFirst()
@@ -159,12 +170,12 @@ public final class FactoryBenchmark {
         // Never install updates or touch the player's profile from the fixture.
         if (triple() && !started && mc.level == null && mc.getOverlay() == null && mc.screen != null
                 && mc.screen.getClass().getName().equals("xaero.lib.client.gui.GuiUpdateAll")
-                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-33")) {
+                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-34")) {
             mc.setScreen(new TitleScreen());
         }
         if (!started && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
             started = true;
-            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-33" : ""))
+            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-34" : ""))
                 || ModList.get().isLoaded("slopium") == MODE.equals("baseline")) throw new AssertionError("Wrong profile");
             if (!MODE.equals("baseline") && !cityTest() && !panelTest()) configure();
             mc.options.pauseOnLostFocus = false;
@@ -205,7 +216,8 @@ public final class FactoryBenchmark {
                 try {
                     var player = server.getPlayerList().getPlayers().getFirst();
                     player.setGameMode(GameType.SPECTATOR);
-                    if (nearView()) player.teleportTo(menuTest() || triple() ? 59.8 : 56,97+lift(),123.5);
+                    if (CULL_AB) player.teleportTo(47.5,224,124.5);
+                    else if (nearView()) player.teleportTo(menuTest() || triple() ? 59.8 : 56,97+lift(),123.5);
                     else player.teleportTo(48.5, 79, 123.5);
                     player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                         net.minecraft.world.effect.MobEffects.NIGHT_VISION, 24000, 0, false, false));
@@ -217,7 +229,10 @@ public final class FactoryBenchmark {
         mc.player.setYRot(phase == 1 && !cityTest() && !panelTest() ? 90 : -90);
         if (panelTest() && warmup != 0 && System.nanoTime()-warmup > 40_000_000_000L) panelView=true;
         mc.player.setXRot(panelView && !nearView() ? -56 : 10);
-        if (nearView() || metroTest()) mc.player.setYRot(-90 + (float)(8*Math.sin(mc.player.tickCount*Math.PI/50)));
+        if (CULL_AB) {
+            mc.player.setYRot(-90);
+            mc.player.setXRot(phase==2?10:90);
+        } else if (nearView() || metroTest()) mc.player.setYRot(-90 + (float)(8*Math.sin(mc.player.tickCount*Math.PI/50)));
     }
 
     private static void configure() {
@@ -397,6 +412,7 @@ public final class FactoryBenchmark {
                     LOG.info("FACTORY readiness loaded={} missingInterior={}",
                         mc.level.getChunkSource().getLoadedChunksCount(),missing);
                     if (missing > 0) return;
+                    if(CULL_AB) CullTrial.wall(mc,net.minecraft.world.level.block.Blocks.STONE);
                     ready = true;
                     warmup = now;
                     return;
@@ -425,6 +441,7 @@ public final class FactoryBenchmark {
                     recording.enable("jdk.CPULoad").withPeriod(java.time.Duration.ofSeconds(1));
                     recording.start();
                 }
+                if(CULL_AB) trial=new CullTrial(mc,phase);
                 times.clear();
                 stages.clear();
                 draws.clear();
@@ -444,6 +461,7 @@ public final class FactoryBenchmark {
                 measuring = true;
                 return;
             }
+            if (trial!=null) trial.record(mc,now-start);
             if (uploads != null) uploads.record(now - start, now - last);
             times.add((now - last) * 1e-6);
             renderCost += now-renderStart;
@@ -455,11 +473,13 @@ public final class FactoryBenchmark {
                 if (Boolean.getBoolean("slopium.factorySustained")) seconds = 120;
                 else if (Boolean.getBoolean("slopium.factoryLong")) seconds = 60;
             }
+            if (CULL_AB) seconds=CullTrial.SECONDS;
             if (now - start < seconds * 1_000_000_000L) return;
             if (uploads != null) {
                 uploads.close();
                 uploads = null;
             }
+            if (trial!=null) { trial.close();trial=null; }
             var sorted = times.stream().mapToDouble(Double::doubleValue).sorted().toArray();
             int[] perSecond = new int[(int)seconds];
             double elapsed = 0;
@@ -516,6 +536,7 @@ public final class FactoryBenchmark {
                 } else profile((phase == 1) != REVERSE);
             }
         } catch (Exception ex) {
+            if(trial!=null)trial.close();
             if (uploads != null) uploads.close();
             throw new AssertionError("Factory trial failed", ex);
         }

@@ -6,6 +6,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RecheckQueueTest {
     static final class Item extends RecheckQueue.Node<Item> {}
+    @Test void parkedVisibleLaneDoesNotBlockRevealsNewOwnersOrRetries() {
+        var queue=new RecheckQueue<Item>();
+        var visible=new Item(); var hidden=new Item(); var retry=new Item(); var fresh=new Item();
+        var owned=new Item();
+        queue.add(owned,14,RecheckQueue.Delay.OWNED);
+        queue.add(visible,1,RecheckQueue.Delay.VISIBLE);
+        queue.add(hidden,20,RecheckQueue.Delay.HIDDEN);
+        queue.add(retry,30,RecheckQueue.Delay.RETRY);
+        queue.add(fresh,0,RecheckQueue.Delay.NEW);
+        for(var expected:List.of(fresh,hidden,retry)) {
+            assertSame(expected,queue.ready(40,20,20));
+            queue.remove(expected);
+        }
+        assertNull(queue.ready(40,20,20));
+        assertSame(owned,queue.ready(40,20,40));
+        assertSame(visible,queue.ready(40,40,20));
+    }
     @Test void matchesSortedQueueThroughBacklogsAndRemoval() {
         var queue=new RecheckQueue<Item>();
         var sorted=new TreeSet<>(Comparator.comparingLong((Item i)->i.due).thenComparingLong(i->i.order));

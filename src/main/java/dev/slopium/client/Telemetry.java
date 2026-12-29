@@ -122,7 +122,7 @@ public final class Telemetry {
     private final Map<String,Object> info = new LinkedHashMap<>();
     private final Path file;
     private static final int RING = 16, STRIDE = 7;
-    private static final int PASSES = 2;
+    private static final int PASSES = 3;
     private final int[] queries = new int[RING * (STRIDE + PASSES * 2)];
     private final int[] passMask = new int[RING], passStarted = new int[RING];
     private final int[] stageCounts = new int[RING];
@@ -231,8 +231,8 @@ public final class Telemetry {
             "mesh: frameId cumulativeHits cumulativeMisses cumulativeReusedBytes cumulativeHitUs cumulativeMissUs",
             "panels: frameId flatIcons originalSegments mergedRuns",
             "paths: frameId rendered skipped cpuWallUs (included in renderUs)",
-            "walls: frameId tracked supported altered windowHidden cumulativeWindowChecks cumulativeWindowHits cumulativeInstancesHidden pendingRays cumulativeRays cumulativeBudgetYields",
-            "gpuDraw: frameId sodiumSolidUs flywheelEngineUs (-1 if unavailable, first call, includes idle)",
+            "walls: frameId tracked supported altered windowHidden cumulativeWindowChecks cumulativeWindowHits cumulativeInstancesHidden pendingRays cumulativeRays cumulativeBudgetYields cumulativeVisibilityPoolUs cumulativeSkippedDhDraws",
+            "gpuDraw: frameId sodiumSolidUs flywheelEngineUs dhRenderUs (-1 if unavailable, first call, includes idle)",
             "gpuStages: frameId toSkyUs solidUs toEntitiesUs blockEntitiesUs toTranslucentUs tailUs (first complete level pass, includes idle)",
             "gpu: frameId timestampSpanUs (includes idle, delayed, missing if unavailable)",
             "scene: us width height view sim limit vsync entities particles chunksIn chunksOut terrain flywheel visuals revision",
@@ -254,7 +254,7 @@ public final class Telemetry {
         s.stopped=reason;
     }
 
-    public static final int SODIUM_SOLID=0, FLYWHEEL=1;
+    public static final int SODIUM_SOLID=0, FLYWHEEL=1, DH=2;
     public static boolean beginDraw(int pass) {
         var s=active;
         if(s==null || s.client!=Thread.currentThread() || !s.gpu || s.pre==0 || s.issued-s.collected>=RING) return false;
@@ -314,7 +314,7 @@ public final class Telemetry {
                     }
                     row(spans.append('\t').append((end-prev)/1000).toString());
                 }
-                row("gpuDraw\t"+queryFrames[slot]+"\t"+drawTime(slot,SODIUM_SOLID)+"\t"+drawTime(slot,FLYWHEEL));
+                row("gpuDraw\t"+queryFrames[slot]+"\t"+drawTime(slot,SODIUM_SOLID)+"\t"+drawTime(slot,FLYWHEEL)+"\t"+drawTime(slot,DH));
                 collected++;
             }
             if(issued-collected<RING) {
@@ -366,7 +366,7 @@ public final class Telemetry {
             +"\t"+dev.slopium.visibility.CullingSnapshot.rebuilt);
         if(SlopiumConfig.get().diagnostics) row("walls\t"+frame+"\t"+SlopiumStats.flywheelTracked+"\t"+SlopiumStats.flywheelSupported
             +"\t"+SlopiumStats.flywheelAltered+"\t"+SlopiumStats.windowHidden+"\t"+SlopiumStats.windowChecks+"\t"+SlopiumStats.windowHits
-            +"\t"+SlopiumStats.wallFlywheelInstancesHidden+"\t"+SlopiumStats.visibilityPending+"\t"+SlopiumStats.visibilityRays+"\t"+SlopiumStats.flywheelBudgetYields);
+            +"\t"+SlopiumStats.wallFlywheelInstancesHidden+"\t"+SlopiumStats.visibilityPending+"\t"+SlopiumStats.visibilityRays+"\t"+SlopiumStats.flywheelBudgetYields+"\t"+SlopiumStats.visibilityNanos/1000+"\t"+dev.slopium.visibility.DistantWall.skipped);
         row("pipeline\t"+frame+"\t"+syncNs/1000+"\t"+engineNs/1000+"\t"+uploadCalls+"\t"+uploadBytes
             +"\t"+uploadNs/1000+"\t"+swapNs/1000+"\t"+vramCalls+"\t"+vramNs/1000+"\t"+vramReused
             +"\t"+(issued-collected)+"\t"+GeometryStream.enabled);

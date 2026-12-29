@@ -1,10 +1,10 @@
 package dev.slopium.visibility;
 
-/** The four delay classes are individually ordered by the render frame.
+/** The delay classes are individually ordered by the render frame.
  * Merge just their heads. A visual is linked in at most one queue. */
 final class RecheckQueue<T extends RecheckQueue.Node<T>> {
     enum Delay {
-        NEW(0), RETRY(1), HIDDEN(8), VISIBLE(20);
+        NEW(0), RETRY(1), HIDDEN(8), VISIBLE(20), OWNED(8);
         final int frames;
         Delay(int frames) { this.frames=frames; }
     }
@@ -14,7 +14,7 @@ final class RecheckQueue<T extends RecheckQueue.Node<T>> {
         long due, order;
     }
     private static class Lane<T> { T head, tail; }
-    private final java.util.List<Lane<T>> lanes=java.util.List.of(new Lane<>(),new Lane<>(),new Lane<>(),new Lane<>());
+    private final java.util.List<Lane<T>> lanes=java.util.List.of(new Lane<>(),new Lane<>(),new Lane<>(),new Lane<>(),new Lane<>());
     private long sequence;
 
     void add(T entry, long frame, Delay delay) {
@@ -40,11 +40,17 @@ final class RecheckQueue<T extends RecheckQueue.Node<T>> {
         entry.lane=-1;
     }
 
-    T ready(long frame) {
+    T ready(long frame) { return ready(frame,frame,frame); }
+
+    // Separate lanes avoid head-of-line blocking. Untracked handles need
+    // regular refresh for replacement/recycling even at a fixed camera.
+    T ready(long frame, long visibleThrough, long ownedThrough) {
         T best=null;
         for(int i=0;i<lanes.size();i++) {
             T e=lanes.get(i).head;
-            if(e!=null && e.due<=frame && (best==null || e.due<best.due ||
+            long limit=i==Delay.VISIBLE.ordinal() ? visibleThrough :
+                i==Delay.OWNED.ordinal() ? ownedThrough : frame;
+            if(e!=null && e.due<=limit && (best==null || e.due<best.due ||
                     (e.due==best.due && e.order<best.order))) best=e;
         }
         return best;

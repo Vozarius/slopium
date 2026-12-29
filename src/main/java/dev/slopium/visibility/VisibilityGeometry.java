@@ -18,6 +18,7 @@ public final class VisibilityGeometry {
         if(next!=accounted+1) { COLUMNS.clear(); generation++; }
         accounted=next;
     }
+    static long revision() { return revision; }
     public static long version(long column) { return COLUMNS.get(column); }
     public static void invalidate(BlockPos pos) {
         if(!Minecraft.getInstance().isSameThread()) { WallOcclusion.invalidate(); return; }
