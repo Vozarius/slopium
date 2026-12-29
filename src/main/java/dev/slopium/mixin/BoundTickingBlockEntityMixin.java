@@ -6,6 +6,10 @@ import dev.slopium.visibility.CreateTickControl;
 import dev.slopium.visibility.CreateFreezeControl;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -16,6 +20,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(targets = "net.minecraft.world.level.chunk.LevelChunk$BoundTickingBlockEntity")
 public abstract class BoundTickingBlockEntityMixin implements dev.slopium.visibility.FixedClientTicker {
+    @Override public BlockEntity slopium$clientOwner() {
+        return slopium$create && blockEntity.getLevel() != null && blockEntity.getLevel().isClientSide
+            ? blockEntity : null;
+    }
+
     @Override public net.minecraft.core.BlockPos slopium$fixedPosition() {
         if (!slopium$create || blockEntity.getLevel() == null || !blockEntity.getLevel().isClientSide
                 || blockEntity.getBlockPos().getClass() != net.minecraft.core.BlockPos.class
@@ -33,6 +42,28 @@ public abstract class BoundTickingBlockEntityMixin implements dev.slopium.visibi
     private void slopium$classifyOnce(CallbackInfo ci) {
         slopium$create = Slopium.createAvailable() && CreateFreezeControl.isCandidate(blockEntity);
         slopium$eligible = Slopium.createTickIntegrationAvailable() && CreateTickControl.isCandidate(blockEntity);
+    }
+
+    @Unique private BlockState slopium$validState;
+    @Unique private Object slopium$validSet;
+
+    // NeoForge 21.1.242: the base implementation is validBlocks.contains(state.getBlock()).
+    // Always read the current state from the chunk. Never memoize a failure, an
+    // overridable type, a mutable set, or a call from the integrated server.
+    @WrapOperation(method="tick", at=@At(value="INVOKE",
+        target="Lnet/minecraft/world/level/block/entity/BlockEntityType;isValid(Lnet/minecraft/world/level/block/state/BlockState;)Z"))
+    private boolean slopium$validate(BlockEntityType<?> type, BlockState state, Operation<Boolean> original) {
+        if (blockEntity.getLevel() == null || !blockEntity.getLevel().isClientSide
+                || type.getClass() != BlockEntityType.class || !SlopiumConfig.get().enabled)
+            return original.call(type,state);
+        var blocks = ((BlockEntityTypeBlocksAccess)(Object)type).slopium$blocks();
+        if (state == slopium$validState && blocks == slopium$validSet) return true;
+        boolean valid = original.call(type,state);
+        if (valid && blocks instanceof com.google.common.collect.ImmutableSet<?>) {
+            slopium$validSet = blocks;
+            slopium$validState = state;
+        }
+        return valid;
     }
 
     // Reuse the existing guard: no cancellable CallbackInfo on every BE tick.

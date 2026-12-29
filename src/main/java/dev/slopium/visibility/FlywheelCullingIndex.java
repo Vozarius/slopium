@@ -195,18 +195,16 @@ public final class FlywheelCullingIndex {
                 || SableGuard.protects(mc.level,e.block.getBlockPos())) {
             restore(e);if(!reveal)altered.remove(e);e.reason="protected world / virtual block";return;
         }
-        boolean outside=cameraDependentPass && CreateWallControl.outsideCamera(e.block);
+        boolean outside=cameraDependentPass && CreateWallControl.outsideChecked(e.block);
         e.cameraDependent=outside;
-        Boolean hidden=c.disableFlywheelRendering?Boolean.TRUE:outside&&!nativeDepth?Boolean.TRUE:c.occludeFlywheel&&!gpuModels?CreateWallControl.modelDecision(e.block,c.flywheelAnyBlock,false):Boolean.FALSE;
+        Boolean hidden=c.disableFlywheelRendering?Boolean.TRUE:outside&&!nativeDepth?Boolean.TRUE:c.occludeFlywheel&&!gpuModels?CreateWallControl.modelChecked(e.block,c.flywheelAnyBlock,false):Boolean.FALSE;
         final Boolean paused;
         if(c.freezeCreateAnimations) {
-            paused=e.block.getLevel()==mc.level && mc.level!=null
-                && (!(e.block instanceof com.simibubi.create.foundation.blockEntity.SmartBlockEntity smart)||!smart.isVirtual())
-                && !SableGuard.protects(mc.level,e.block.getBlockPos());
+            paused=Boolean.TRUE; // Protected and virtual blocks returned above.
         } else if(c.occludeCreateAnimations) {
             // Preserve null (deferred). Mixing primitive boolean and Boolean in a ternary unboxes it.
             paused=sharedAnimationProof
-                ?hidden:CreateWallControl.modelDecision(e.block,c.animationAnyBlock,c.cameraCulling);
+                ?hidden:CreateWallControl.modelChecked(e.block,c.animationAnyBlock,outside);
         } else { paused=Boolean.FALSE; }
         e.checked=frame;
         boolean deferred=hidden==null||paused==null;

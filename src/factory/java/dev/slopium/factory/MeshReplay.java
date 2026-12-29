@@ -16,9 +16,33 @@ import java.util.Arrays;
 /** After all FPS windows, compare the resident pool against Flywheel's writeAll.
  * Only scratch output is touched. No server, geometry or GPU buffer changes. */
 final class MeshReplay {
+    // A scratch buffer with no mesh. Exercise only transformations and reset,
+    // including the fallback when an extra pose has been pushed.
+    private static void verifyPanelReset() throws ReflectiveOperationException {
+        var buffer = new net.createmod.catnip.render.ShadeSeparatingSuperByteBuffer(null, new int[0]);
+        var segment = buffer.getClass().getMethod("slopium$nextRotation");
+        var stack = buffer.getTransforms();
+        for (int i=0; i<5; i++) {
+            var top = stack.last();
+            segment.invoke(buffer);
+            if (i == 3) stack.pushPose();
+            stack.translate(1,2,3);
+            stack.mulPose(new org.joml.Quaternionf().rotateX(1.3f));
+            buffer.reset();
+            if (i == 1 && stack.last() != top) throw new AssertionError("Panel pose not reused");
+            if (stack.clear() || !stack.last().pose().equals(new org.joml.Matrix4f())
+                    || !stack.last().normal().equals(new org.joml.Matrix3f()))
+                throw new AssertionError("Panel pose reset mismatch");
+        }
+        stack.popPose();
+        if (!stack.clear()) throw new AssertionError("Unexpected panel stack depth");
+        LogUtils.getLogger().info("FACTORY panel pose reuse and nested reset matched");
+    }
+
     private record Sample(SimpleQuadMesh mesh, VertexList src, int first) {}
 
     static void measure(Minecraft mc) throws ReflectiveOperationException {
+        verifyPanelReset();
         var manager = (VisualizationManagerImpl)VisualizationManager.getOrThrow(mc.level);
         if (!(manager.getEngineImpl().drawManager() instanceof IndirectDrawManager draws)) return;
         var field = MeshPool.PooledMesh.class.getDeclaredField("mesh");

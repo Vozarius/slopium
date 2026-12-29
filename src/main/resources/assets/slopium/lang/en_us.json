@@ -1,5 +1,5 @@
 {
-  "slopium.version": "Beta 30",
+  "slopium.version": "Beta 31",
   "slopium.factory.city": "City mode. Distant machinery and Xaero map scans update less often. Detail range reduced. Extra GPU pass and frame generation off. Undo with /slopium factory restore.",
   "slopium.factory.applied": "Factory profile enabled. Frame generation is off. Distant machinery updates less often, particles and sounds are limited. Use /slopium factory restore to revert.",
   "slopium.factory.restored": "Restored settings from before the first factory profile activation.",

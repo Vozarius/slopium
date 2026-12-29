@@ -82,6 +82,7 @@ public final class FactoryBenchmark {
     private boolean ready;
     private static final boolean WAIT_FOR_CHUNKS = Boolean.getBoolean("slopium.factoryReady");
     private int phase;
+    private UploadTrial uploads;
     private final List<Double> times = new ArrayList<>();
     private Recording recording;
     private boolean background;
@@ -158,12 +159,12 @@ public final class FactoryBenchmark {
         // Never install updates or touch the player's profile from the fixture.
         if (triple() && !started && mc.level == null && mc.getOverlay() == null && mc.screen != null
                 && mc.screen.getClass().getName().equals("xaero.lib.client.gui.GuiUpdateAll")
-                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-30")) {
+                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-31")) {
             mc.setScreen(new TitleScreen());
         }
         if (!started && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
             started = true;
-            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-30" : ""))
+            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-31" : ""))
                 || ModList.get().isLoaded("slopium") == MODE.equals("baseline")) throw new AssertionError("Wrong profile");
             if (!MODE.equals("baseline") && !cityTest() && !panelTest()) configure();
             mc.options.pauseOnLostFocus = false;
@@ -437,11 +438,13 @@ public final class FactoryBenchmark {
                     load = new FactoryLoad();
                     load.sample(System.nanoTime(),0,0,0,0,stages);
                 }
+                if (triple() && Boolean.getBoolean("slopium.factoryUploads")) uploads = new UploadTrial(phase);
                 firstTick = mc.level.getGameTime();
                 start = last = System.nanoTime();
                 measuring = true;
                 return;
             }
+            if (uploads != null) uploads.record(now - start, now - last);
             times.add((now - last) * 1e-6);
             renderCost += now-renderStart;
             if (load != null) load.sample(now,times.size(),tickCost,renderCost,gpuSpan,stages);
@@ -453,6 +456,10 @@ public final class FactoryBenchmark {
                 else if (Boolean.getBoolean("slopium.factoryLong")) seconds = 60;
             }
             if (now - start < seconds * 1_000_000_000L) return;
+            if (uploads != null) {
+                uploads.close();
+                uploads = null;
+            }
             var sorted = times.stream().mapToDouble(Double::doubleValue).sorted().toArray();
             int[] perSecond = new int[(int)seconds];
             double elapsed = 0;
@@ -508,7 +515,10 @@ public final class FactoryBenchmark {
                     mc.setScreen(benchmarkScreen);
                 } else profile((phase == 1) != REVERSE);
             }
-        } catch (Exception ex) { throw new AssertionError("Factory trial failed", ex); }
+        } catch (Exception ex) {
+            if (uploads != null) uploads.close();
+            throw new AssertionError("Factory trial failed", ex);
+        }
     }
 
     private void inspect(Minecraft mc) throws Exception {

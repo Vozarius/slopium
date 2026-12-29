@@ -32,6 +32,11 @@ public final class CreateWallControl {
         var mc=Minecraft.getInstance();
         if(!SlopiumConfig.get().cameraCulling||!VisibilityPool.cameraReady()||!mc.isSameThread()||be.getLevel()!=mc.level||mc.level==null
             ||SableGuard.protects(mc.level,be.getBlockPos())) return false;
+        return outsideChecked(be);
+    }
+    // Caller has verified the world, Sable and block selection for this evaluation.
+    static boolean outsideChecked(BlockEntity be) {
+        if (!Minecraft.getInstance().isSameThread() || !VisibilityPool.cameraReady()) return false;
         var handle=((TrackedBlockEntity)be).slopium$visibility();
         return VisibilityPool.outsideCamera(handle,bounds(be));
     }
@@ -53,8 +58,13 @@ public final class CreateWallControl {
         var mc=Minecraft.getInstance();
         if(!mc.isSameThread()||be.getLevel()==null||be.getLevel()!=mc.level||!be.getLevel().isClientSide||mc.player==null
             ||(be instanceof SmartBlockEntity smart&&smart.isVirtual())||SableGuard.protects(mc.level,be.getBlockPos()))return false;
+        return modelChecked(be, anyBlock, camera && outsideChecked(be));
+    }
+    static Boolean modelChecked(BlockEntity be, boolean anyBlock, boolean outside) {
+        var mc=Minecraft.getInstance();
+        if (!mc.isSameThread() || mc.player==null) return false;
         if(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit&&hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK&&hit.getBlockPos().equals(be.getBlockPos()))return false;
-        if(camera&&outsideCameraSelected(be))return true;
+        if(outside)return true;
         var handle=((TrackedBlockEntity)be).slopium$visibility();
         var eye=mc.gameRenderer.getMainCamera().getPosition();
         if(SableGuard.protects(mc.level,net.minecraft.core.BlockPos.containing(eye)))return false;

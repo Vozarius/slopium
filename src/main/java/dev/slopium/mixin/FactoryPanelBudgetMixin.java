@@ -4,6 +4,12 @@ import com.simibubi.create.content.logistics.factoryBoard.*;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.ref.LocalFloatRef;
 import dev.slopium.visibility.PanelLod;
+import dev.slopium.visibility.PanelRotation;
+import dev.engine_room.flywheel.lib.transform.Affine;
+import net.createmod.catnip.render.SuperByteBuffer;
+import net.createmod.catnip.render.ShadeSeparatingSuperByteBuffer;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.Direction;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import dev.slopium.client.SlopiumConfig;
@@ -67,6 +73,22 @@ public abstract class FactoryPanelBudgetMixin {
             ci.cancel();
         }
     }
+    // Create rotates the same native mesh three times per half-block. Cache only
+    // these rigid transforms. The per-segment translation and material stay native.
+    @WrapOperation(method="renderPath", at=@At(value="INVOKE",
+        target="Lnet/createmod/catnip/render/SuperByteBuffer;rotateCentered(FLnet/minecraft/core/Direction;)Ldev/engine_room/flywheel/lib/transform/Affine;"), require=0)
+    private static Affine<?> slopium$rotate(SuperByteBuffer buffer, float radians, Direction direction,
+                                            Operation<Affine<?>> original) {
+        if (buffer.getClass() != ShadeSeparatingSuperByteBuffer.class || !SlopiumConfig.get().enabled)
+            return original.call(buffer,radians,direction);
+        var pose = buffer.getTransforms().last();
+        var rotation = ((PanelRotation.Buffer)buffer).slopium$nextRotation();
+        if (rotation.apply(pose, radians, direction.ordinal())) return buffer;
+        var result = original.call(buffer,radians,direction);
+        if (result == buffer && pose == buffer.getTransforms().last()) rotation.remember(pose);
+        return result;
+    }
+
     // Advance the original Create loop past identical segments only. Leave its
     // arrows, UV shifts, tint, lighting and all turns to the native renderer.
     @ModifyVariable(method="renderPath", at=@At("STORE"), index=22, require=0)

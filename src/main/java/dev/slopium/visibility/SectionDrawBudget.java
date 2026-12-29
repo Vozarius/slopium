@@ -9,7 +9,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
  * no centre-only rejection, no mutation of the renderer's arrays. */
 public final class SectionDrawBudget {
     private SectionDrawBudget() {}
-    public static long sections, entries;
+    public static long sections, entries, globalEntries;
 
     public static BlockEntity[] filter(BlockEntity[] list, double x, double y, double z,
                                        BlockEntityRenderDispatcher dispatcher) {

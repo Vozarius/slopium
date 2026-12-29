@@ -193,6 +193,7 @@ public final class Telemetry {
             "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs lightTextureUs cumulativeFarLists cumulativeFarEntries",
             "work: frameId xaeroProcessUs cumulativeFlywheelCullUs cumulativeCellTests cumulativeObjectTestsAvoided cumulativeObjectTests (counters require diagnostics)",
             "screen: frameId screenClass (no text or title)",
+            "dispatch: frameId cumulativeEarlyDeferrals cumulativeFarGlobalEntries (diagnostics)",
             "cullingMap: frameId cumulativeReuses cumulativeRebuilds",
             "mesh: frameId cumulativeHits cumulativeMisses cumulativeReusedBytes cumulativeHitUs cumulativeMissUs",
             "panels: frameId flatIcons originalSegments mergedRuns",
@@ -267,6 +268,9 @@ public final class Telemetry {
         mapNs=entityNs=blockNs=particleNs=writerNs=0;
         budgetCalls=0;
         if (paths + rejectedPaths > 0) row("paths\t"+frame+"\t"+paths+"\t"+rejectedPaths+"\t"+pathNanos/1000);
+        if (frame % 60 == 0 && Slopium.createAvailable()) row("dispatch\t"+frame+"\t"
+            +dev.slopium.visibility.CreateDistanceControl.earlyDeferrals+"\t"
+            +dev.slopium.visibility.SectionDrawBudget.globalEntries);
         if (frame % 60 == 0) row("cullingMap\t"+frame+"\t"+dev.slopium.visibility.CullingSnapshot.reused
             +"\t"+dev.slopium.visibility.CullingSnapshot.rebuilt);
         var cache = dev.slopium.visibility.PackedMeshCache.INSTANCE;

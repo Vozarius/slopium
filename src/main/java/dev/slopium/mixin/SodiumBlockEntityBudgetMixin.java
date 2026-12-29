@@ -41,6 +41,19 @@ public abstract class SodiumBlockEntityBudgetMixin {
         return dev.slopium.visibility.SectionDrawBudget.filter(list,x,y,z,dispatcher);
     }
 
+    // Global lists include long belts and chains. Require current bounds of
+    // every member to be outside the existing radius, even for distant origins.
+    @com.llamalad7.mixinextras.injector.ModifyExpressionValue(method="renderGlobalBlockEntities",
+        at=@At(value="INVOKE", target="Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSection;getGlobalBlockEntities()[Lnet/minecraft/world/level/block/entity/BlockEntity;"))
+    private BlockEntity[] slopium$global(BlockEntity[] list, PoseStack pose, RenderBuffers buffers,
+            Long2ObjectMap<?> breaking, float partial, MultiBufferSource.BufferSource source,
+            double x, double y, double z, BlockEntityRenderDispatcher dispatcher, LocalPlayer player, LocalBooleanRef glowing) {
+        var result = dev.slopium.visibility.SectionDrawBudget.filter(list,x,y,z,dispatcher);
+        if (list != null && result == null && SlopiumConfig.get().diagnostics)
+            dev.slopium.visibility.SectionDrawBudget.globalEntries += list.length;
+        return result;
+    }
+
     @Inject(method = "renderBlockEntity", at = @At("HEAD"), cancellable = true)
     private static void slopium$distance(PoseStack pose, RenderBuffers buffers, Long2ObjectMap<?> breaking,
             float partial, MultiBufferSource.BufferSource source, double x, double y, double z,

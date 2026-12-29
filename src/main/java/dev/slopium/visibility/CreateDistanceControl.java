@@ -16,6 +16,21 @@ public final class CreateDistanceControl {
                          int interval, int grace, boolean diagnostics, boolean direct, Column column) {}
 
     private static Batch current;
+    private static BlockEntity approved;
+    public static long earlyDeferrals;
+
+    public static boolean defer(BlockEntity be) {
+        Batch batch = current;
+        if (batch == null || !batch.direct || batch.world != be.getLevel() || be.isRemoved()) return false;
+        approved = null;
+        if (ProcessedBlocks.allows(be) && evaluate(be,batch)) {
+            if (batch.diagnostics) earlyDeferrals++;
+            return true;
+        }
+        // Only the matching bound ticker can consume this pass-local decision.
+        approved = be;
+        return false;
+    }
 
     // Sable 2.0.5 inBounds(BlockPos) tests only the chunk X/Z. Reuse a
     // negative result within one BE pass, never for a different version.
@@ -49,7 +64,7 @@ public final class CreateDistanceControl {
     }
 
     public static void begin(net.minecraft.client.multiplayer.ClientLevel world) {
-        current = null;
+        end();
         var c = SlopiumConfig.get();
         if (!c.enabled || !c.distanceCreateTicks || c.occludeCreateTicks || c.freezeCreateClientTicks) return;
         current = snapshot(world,c);
@@ -65,7 +80,7 @@ public final class CreateDistanceControl {
             TickGate.grace(c.cityCadence,c.createTickInterval,c.hiddenGraceTicks),c.diagnostics,c.batchCreateTicks,new Column());
     }
 
-    public static void end() { current = null; }
+    public static void end() { current = null; approved = null; }
 
     public static boolean skip(BlockEntity be, SlopiumConfig c) {
         return ProcessedBlocks.allows(be) && skipSelected(be, c);
@@ -81,6 +96,10 @@ public final class CreateDistanceControl {
     public static int decision(BlockEntity be) {
         Batch batch = current;
         if (batch == null || !batch.direct || batch.world != be.getLevel()) return -1;
+        if (approved == be) {
+            approved = null;
+            return 0;
+        }
         return ProcessedBlocks.allows(be) && evaluate(be,batch) ? 1 : 0;
     }
 
