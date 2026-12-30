@@ -12,14 +12,14 @@ import net.minecraft.world.phys.*;
 final class SmokeWallChecks {
     static final class TestLevel extends ClientLevel {
         BlockState wall;
-        boolean gap, secondBlock;
+        boolean gap, secondBlock, raised;
         boolean loaded;
         TestLevel() { super(null,null,null,null,0,0,null,null,false,0); }
         @Override public net.minecraft.client.renderer.DimensionSpecialEffects effects(){return new net.minecraft.client.renderer.DimensionSpecialEffects.OverworldEffects();}
         @Override public boolean hasChunkAt(BlockPos pos) { return loaded; }
         @Override public BlockState getBlockState(BlockPos pos) {
             if(secondBlock && pos.equals(new BlockPos(8,0,0)))return Blocks.STONE.defaultBlockState();
-            return pos.getX()==4 && !(gap && pos.getY()==1) ? wall : Blocks.AIR.defaultBlockState();
+            return pos.getX()==4 && !(gap && pos.getY()==1) && !(raised && pos.getY()<0) ? wall : Blocks.AIR.defaultBlockState();
         }
     }
     static void run() throws ReflectiveOperationException {
@@ -76,9 +76,40 @@ final class SmokeWallChecks {
             WallOcclusion.hidden(new AABB(200,0,0,201,1,1),camera,false); // Start this frame's budget, distant bound fails open.
             steps.setInt(null,0);
             if (WallOcclusion.hidden(box,camera,false)) throw new AssertionError("Exhausted budget hid target");
+            viewport(level);
             createQueue(level,frame);
             com.mojang.logging.LogUtils.getLogger().info("SLOPIUM_SMOKE: wall/open/glass/pane/door/slab/camera/cache/unloaded/budget checks passed");
         } finally { mc.level=old; c.diagnostics=diagnostics; frame.setLong(null,oldFrame);WallOcclusion.invalidate();SlopiumStats.reset(); }
+    }
+    private static void viewport(TestLevel level) throws ReflectiveOperationException {
+        var camera=Minecraft.getInstance().gameRenderer.getMainCamera();
+        var position=net.minecraft.client.Camera.class.getDeclaredMethod("setPosition",double.class,double.class,double.class);
+        position.setAccessible(true);
+        var old=camera.getPosition();
+        var test=dev.slopium.visibility.DistantWall.class.getDeclaredMethod("covered",org.joml.Matrix4fc.class,org.joml.Matrix4fc.class,Vec3.class);
+        test.setAccessible(true);
+        var projection=new org.joml.Matrix4f().perspective((float)Math.toRadians(70),2560f/1385,.05f,1024);
+        var view=new org.joml.Matrix4f().rotateX((float)Math.toRadians(10)).rotateY((float)(Math.PI/2));
+        try {
+            level.raised=true;
+            var eye=new Vec3(1.8,2.62,.5);
+            position.invoke(camera,eye.x,eye.y,eye.z);
+            level.wall=Blocks.STONE.defaultBlockState();
+            if(!(boolean)test.invoke(null,view,projection,eye)) throw new AssertionError("Solid panel back wall not detected");
+            level.gap=true;
+            if((boolean)test.invoke(null,view,projection,eye)) throw new AssertionError("A gap hid distant terrain");
+            level.gap=false;
+            level.wall=Blocks.GLASS.defaultBlockState();
+            if((boolean)test.invoke(null,view,projection,eye)) throw new AssertionError("Glass hid distant terrain");
+            level.wall=Blocks.STONE.defaultBlockState();
+            level.loaded=false;
+            if((boolean)test.invoke(null,view,projection,eye)) throw new AssertionError("An unloaded wall hid terrain");
+            com.mojang.logging.LogUtils.getLogger().info("SLOPIUM_SMOKE: DH front face, gap, glass and unloaded wall passed");
+        } finally {
+            level.raised=level.gap=false;
+            level.loaded=true;
+            position.invoke(camera,old.x,old.y,old.z);
+        }
     }
     private static void createQueue(TestLevel level, java.lang.reflect.Field frame) throws ReflectiveOperationException {
         SmokeVisibilityPoolChecks.run(level,frame);

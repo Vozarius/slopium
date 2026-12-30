@@ -232,12 +232,14 @@ final class SmokeFlywheelWallChecks {
         frame.setLong(null,frame.getLong(null)+1);
         dev.slopium.visibility.VisibilityPool.process(net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition());
         var mc=net.minecraft.client.Minecraft.getInstance();
+        // The target is on +X, beyond the identity clip cube. Keep it inside the
+        // real camera frustum except during the explicit turn-away test.
         var context=new dev.engine_room.flywheel.api.backend.RenderContext(){
             public net.minecraft.client.renderer.LevelRenderer renderer(){return mc.levelRenderer;}
             public net.minecraft.client.multiplayer.ClientLevel level(){return mc.level;}
             public net.minecraft.client.renderer.RenderBuffers buffers(){return mc.renderBuffers();}
-            public org.joml.Matrix4fc modelView(){return testView==null?new org.joml.Matrix4f():testView;}
-            public org.joml.Matrix4fc projection(){return testProjection==null?new org.joml.Matrix4f():testProjection;}
+            public org.joml.Matrix4fc modelView(){return testView==null?new org.joml.Matrix4f().rotateY((float)Math.PI/2):testView;}
+            public org.joml.Matrix4fc projection(){return testProjection==null?new org.joml.Matrix4f().perspective((float)Math.toRadians(110),1,.1f,100):testProjection;}
             public org.joml.Matrix4fc viewProjection(){return new org.joml.Matrix4f();}
             public net.minecraft.client.Camera camera(){return mc.gameRenderer.getMainCamera();}
             public float partialTick(){return 0;}

@@ -1,6 +1,7 @@
 package dev.slopium.visibility;
 
 import dev.slopium.client.Slopium;
+import dev.slopium.compat.IntegrationPolicy;
 import dev.slopium.client.SlopiumConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -22,7 +23,7 @@ public final class DistantWall {
 
     public static boolean skip() {
         var c=SlopiumConfig.get();
-        if(!c.enabled || !c.cameraCulling || !c.occludeFlywheel || !VisibilityPool.cameraReady()
+        if(!c.enabled || !c.cameraCulling || !c.distantGeometry || !VisibilityPool.cameraReady()
                 || !Minecraft.getInstance().isSameThread() || !Shaders.safe()) return false;
         long camera=VisibilityPool.cameraRevision(), geometry=WallOcclusion.epoch();
         if(camera!=revision || geometry!=epoch) {
@@ -35,12 +36,22 @@ public final class DistantWall {
         return true;
     }
 
+    public static IntegrationPolicy.Terrain backend() {
+        return net.neoforged.fml.ModList.get().getModContainerById("distanthorizons")
+                .map(m -> IntegrationPolicy.terrain(m.getModInfo().getVersion().toString()))
+                .orElse(IntegrationPolicy.Terrain.OFF);
+    }
+
+    public static boolean supported() { return backend() != IntegrationPolicy.Terrain.OFF; }
+
+    public static boolean safeShaders() { return Shaders.safe(); }
+
     private static final class Shaders {
         private static Object iris;
         private static Method pack, shadow;
         private static boolean unsupported;
         static {
-            unsupported=Slopium.loaded("oculus") || Slopium.loaded("immersive_portals");
+            unsupported=!supported() || Slopium.loaded("oculus") || Slopium.loaded("immersive_portals");
             if(Slopium.loaded("iris")) try {
                 var api=Class.forName("net.irisshaders.iris.api.v0.IrisApi");
                 iris=api.getMethod("getInstance").invoke(null);
@@ -72,9 +83,11 @@ public final class DistantWall {
             int u=(axis+1)%3, v=(axis+2)%3;
             var center=at(axis,cell,(int)Math.floor(component(eye,u)),(int)Math.floor(component(eye,v)));
             if(!solid(level,center)) continue;
-            // All four near-plane rays must cross the same plane INSIDE
-            // the wall. Their convex hull contains the entire visible slice.
-            var rect=footprint(inv,axis,cell+.5-depth);
+            // Intersect just inside the front face. A corner that exits at
+            // the bottom or side of a cube before its centre is still blocked.
+            // Retain the centre plane for the near-camera guard.
+            var rect=footprint(inv,axis,front(cell,sign)-depth);
+            if(rect==null) rect=footprint(inv,axis,cell+.5-depth);
             if(rect==null) continue;
             double x=component(eye,u), y=component(eye,v);
             int minX=(int)Math.floor(x+rect[0]-.01), maxX=(int)Math.floor(x+rect[2]+.01);
@@ -86,6 +99,10 @@ public final class DistantWall {
             if(ok) return true;
         }
         return false;
+    }
+
+    static double front(int cell,int sign) {
+        return cell+(sign>0 ? .0625 : .9375);
     }
 
     static double[] footprint(Matrix4fc inv,int axis,double plane) {

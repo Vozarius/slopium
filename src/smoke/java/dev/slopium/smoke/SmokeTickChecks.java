@@ -11,8 +11,11 @@ import net.minecraft.world.level.block.EntityBlock;
 /** Checks the actual transformed ticker's cached classification and boolean guard. */
 final class SmokeTickChecks {
     static void run(Class<?> type) throws ReflectiveOperationException {
+        LogUtils.getLogger().info("SLOPIUM_SMOKE: modules {}",Slopium.modules());
+        if (Slopium.createTickIntegrationAvailable() != (Slopium.loaded("create") && Slopium.loaded("entityculling")))
+            throw new AssertionError("Unexpected EC adapter availability");
         check(type, "minecraft", "chest", false);
-        if (Slopium.loaded("create")) check(type, "create", "shaft", Slopium.createTickIntegrationAvailable());
+        if (Slopium.loaded("create")) check(type, "create", "shaft", true);
         LogUtils.getLogger().info("SLOPIUM_SMOKE: ticker binding classification and boolean guard passed");
     }
 
@@ -47,7 +50,13 @@ final class SmokeTickChecks {
                 var unsafe = (sun.misc.Unsafe) unsafeField.get(null);
                 var server = (net.minecraft.world.level.Level) unsafe.allocateInstance(net.minecraft.server.level.ServerLevel.class);
                 be.setLevel(server);
-                if (!(boolean) guard.invoke(bound, true)) throw new AssertionError("Diagnostic freeze must never skip server ticks");
+                var serverBinding = constructor.newInstance(null, be, null);
+                if (eligible.getBoolean(serverBinding) || create.getBoolean(serverBinding)
+                    || !(boolean) guard.invoke(serverBinding,true) || !(boolean) guard.invoke(bound, true))
+                    throw new AssertionError("Diagnostic freeze must never skip server ticks");
+                if (Slopium.createTickIntegrationAvailable()
+                        && (dev.slopium.compat.EntityVisibility.hidden(be,be.getType()) || !Slopium.createTickIntegrationAvailable()))
+                    throw new AssertionError("Fresh BE must be visible and adapter must remain active");
                 be.setLevel(null);
                 if (!Slopium.sableAvailable()) {
                     var client = net.minecraft.client.Minecraft.getInstance();

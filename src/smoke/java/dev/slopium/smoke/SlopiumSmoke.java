@@ -22,10 +22,11 @@ import net.neoforged.neoforge.common.NeoForge;
 public final class SlopiumSmoke {
     private final long shotId=System.currentTimeMillis();
     private net.minecraft.client.gui.screens.Screen testedPage;
-    private int frames, pageIndex = 1, capturedPages;
-    private boolean opened, captured, languageRequested, background;
+    private int frames, pageIndex, pageCount, capturedPages;
+    private boolean opened, captured, languageRequested, background, shaderTest;
 
     public SlopiumSmoke() {
+        if (Boolean.getBoolean("slopium.bindingSmoke")) { new SmokeTickerWorld(); return; }
         if(Boolean.getBoolean("slopium.worldSmoke")){new SmokeWorldFrames();return;}
         NeoForge.EVENT_BUS.addListener(this::tick);
         NeoForge.EVENT_BUS.addListener(this::frame);
@@ -48,8 +49,18 @@ public final class SlopiumSmoke {
         if(client.getOverlay()!=null)return;
         var options = ConfigManager.CONFIG.getModOptions().stream()
             .filter(mod -> mod.configId().equals("slopium")).findFirst().orElseThrow();
-        if (options.pages().size() != 7) throw new IllegalStateException("Missing Slopium pages");
-        validateOptionalMixins();
+        pageCount = options.pages().size();
+        shaderTest=Slopium.loaded("iris");
+        pageIndex = shaderTest ? 0 : pageCount - 1;
+        if (pageCount != (shaderTest ? 6 : Slopium.loaded("create") ? 7 : Slopium.loaded("flywheel") ? 5 : 4))
+            throw new IllegalStateException("Missing Slopium pages");
+        if (shaderTest) {
+            try {
+                SmokeTickChecks.run(Class.forName("net.minecraft.world.level.chunk.LevelChunk$BoundTickingBlockEntity"));
+            } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            SmokeOptionsChecks.iris();
+        }
+        else validateOptionalMixins();
         showPage(client);
         opened = true;
         LogUtils.getLogger().info("SLOPIUM_SMOKE: options registered; actual Sodium page opened");
@@ -72,20 +83,12 @@ public final class SlopiumSmoke {
                 frame.getClass().getMethod("setTab", java.util.Optional.class).invoke(frame, java.util.Optional.of(selected));
             } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
         }
-        // Preview the longest labels without writing user/config values.
-        SmokeOptionsChecks.value("enabled", true);
-        SmokeOptionsChecks.value("visible_sections",true);
-        SmokeOptionsChecks.value("section_obstacles",SmokeOptionsChecks.enumValue("section_obstacles","ANY"));
-        SmokeOptionsChecks.value("block_models", SmokeOptionsChecks.enumValue("block_models", "SHOW"));
-        for (String key : java.util.List.of("particle_visibility", "create_visibility", "flywheel_visibility", "animation_visibility", "create_tick_mode"))
-            SmokeOptionsChecks.value(key, SmokeOptionsChecks.enumValue(key, "ANY"));
-        if (pageIndex == 1) {
+        SmokeOptionsChecks.value("enabled",true);
+        if (!shaderTest && pageIndex == pageCount-1) {
             SmokeOptionsChecks.value("frame_generation_mode",dev.slopium.framegen.FrameGenerationMode.FSR);
             SmokeOptionsChecks.value("frame_generation_multiplier",32);
             SmokeOptionsChecks.value("frame_generation_mark",true);
         }
-        if (pageIndex == 3) for (String key : java.util.List.of("create_visibility", "flywheel_visibility", "animation_visibility"))
-            SmokeOptionsChecks.value(key, SmokeOptionsChecks.enumValue(key, "ALL"));
     }
 
     private static void validateOptionalMixins() {
@@ -151,33 +154,39 @@ public final class SlopiumSmoke {
             frames=0; captured=false;
             return;
         }
-        if(capturedPages==0&&pageIndex==1)SmokeNumberRouting.run();
-        Screenshot.grab(client.gameDirectory, "beta33-"+shotId+"-"+capturedPages+".png", client.getMainRenderTarget(), message -> {
+        if(capturedPages==0&&pageIndex==pageCount-1)SmokeNumberRouting.run();
+        Screenshot.grab(client.gameDirectory, "beta38-"+shotId+"-"+capturedPages+".png", client.getMainRenderTarget(), message -> {
             LogUtils.getLogger().info("SLOPIUM_SMOKE: screenshot saved; success");
             client.execute(() -> {
-                if (++capturedPages == 8) {
+                if (shaderTest) {
+                    if (++capturedPages==pageCount) { client.stop(); return; }
+                    pageIndex++;
+                    showPage(client); frames=0; captured=false;
+                    return;
+                }
+                if (++capturedPages == pageCount+1) {
                     client.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER,0,0);
                     if(client.screen instanceof dev.slopium.client.NumberEntryScreen||!SmokeOptionsChecks.option("frame_generation_input").getValidatedValue().equals(2))throw new AssertionError("Numeric entry lost value on return to actual options screen");
                     client.setScreen(new dev.slopium.client.ProcessedBlocksScreen(client.screen));
                     ((net.minecraft.client.gui.components.EditBox)client.screen.children().stream().filter(x->x instanceof net.minecraft.client.gui.components.EditBox).findFirst().orElseThrow()).setValue("chain");
                     frames=0;captured=false;return;
                 }
-                if(capturedPages==10){client.screen.onClose();client.stop();return;}
-                if(capturedPages==9){
+                if(capturedPages==pageCount+3){client.screen.onClose();client.stop();return;}
+                if(capturedPages==pageCount+2){
                     client.screen.onClose();
                     var button=(net.caffeinemc.mods.sodium.client.config.structure.ExternalButtonOption)ConfigManager.CONFIG.getOption(net.minecraft.resources.ResourceLocation.parse("slopium:performance_analysis"));
                     button.getCurrentScreenConsumer().accept(client.screen);
                     if(!(client.screen instanceof dev.slopium.benchmark.AnalysisScreen))throw new AssertionError("Analyzer button did not open screen");
                     frames=0;captured=false;return;
                 }
-                if(capturedPages==7){
+                if(capturedPages==pageCount){
                     SmokeOptionsChecks.value("frame_generation_mode",dev.slopium.framegen.FrameGenerationMode.SIMPLE);
                     var option=(net.caffeinemc.mods.sodium.client.config.structure.IntegerOption)SmokeOptionsChecks.option("frame_generation_input");
                     client.setScreen(new dev.slopium.client.NumberEntryScreen(client.screen,option));
                     ((net.minecraft.client.gui.components.EditBox)client.screen.children().stream().filter(x->x instanceof net.minecraft.client.gui.components.EditBox).findFirst().orElseThrow()).setValue("2");
                     frames=0;captured=false;return;
                 }
-                pageIndex = (pageIndex + 1) % 7;
+                pageIndex = (pageIndex + 1) % pageCount;
                 showPage(client); frames = 0; captured = false;
             });
         });

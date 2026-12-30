@@ -40,7 +40,7 @@ public abstract class ClientTickerPositionMixin implements dev.slopium.visibilit
     @WrapWithCondition(method="tick", at=@At(value="INVOKE",
         target="Lnet/minecraft/world/level/block/entity/TickingBlockEntity;tick()V"))
     private boolean slopium$due(TickingBlockEntity ticker) {
-        return slopium$owner == null || !dev.slopium.visibility.CreateDistanceControl.defer(slopium$owner,slopium$fixed,slopium$gate);
+        return slopium$owner == null || !dev.slopium.visibility.CreateDistanceControl.defer(this,slopium$owner,slopium$fixed,slopium$gate);
     }
 
     @WrapOperation(method="getPos",at=@At(value="INVOKE",

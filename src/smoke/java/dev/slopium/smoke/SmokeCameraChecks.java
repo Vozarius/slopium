@@ -25,9 +25,8 @@ final class SmokeCameraChecks {
                 }
                 if(SlopiumStats.cameraChecks!=checks)throw new AssertionError("Stationary camera repeated frustum tests across frames");
             } finally {frame.setLong(null,savedFrame);VisibilityPool.captureCamera(new org.joml.Matrix4f(),projection,Vec3.ZERO);}
-            var table=VisibilityPool.class.getDeclaredField("TABLE");table.setAccessible(true);
-            int before=((java.util.Map<?,?>)table.get(null)).size();VisibilityPool.read(front,Vec3.ZERO,true,true);
-            if(((java.util.Map<?,?>)table.get(null)).size()!=before)throw new AssertionError("Camera and walls use duplicate entries");
+            int before=VisibilityPool.size();VisibilityPool.read(front,Vec3.ZERO,true,true);
+            if(VisibilityPool.size()!=before)throw new AssertionError("Camera and walls use duplicate entries");
             // Bounds crossing the screen edge must not be culled just because the centre is off-screen.
             if(VisibilityPool.outsideCamera(new Vec3(6,0,-5),true,new AABB(4,-1,-6,8,1,-4)))throw new AssertionError("Partial model incorrectly culled");
             VisibilityPool.captureCamera(new org.joml.Matrix4f().rotateY((float)Math.PI),projection,Vec3.ZERO);

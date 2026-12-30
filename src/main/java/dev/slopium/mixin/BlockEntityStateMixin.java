@@ -15,6 +15,13 @@ public abstract class BlockEntityStateMixin implements TrackedBlockEntity {
             net.minecraft.world.phys.Vec3.atCenterOf(((BlockEntity)(Object)this).getBlockPos()));
         return slopium$visibility;
     }
+    // A sleeping client ticker must be visible to vanilla immediately on
+    // removal or rebinding. Server entities never have indexed appointments.
+    @org.spongepowered.asm.mixin.injection.Inject(method={"setLevel","setRemoved","clearRemoved","setBlockState"},
+        at=@org.spongepowered.asm.mixin.injection.At("HEAD"))
+    private void slopium$invalidateAppointment(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+        if (slopium$gate != null) slopium$gate.cancelAppointment();
+    }
     @Override public TickGate slopium$tickGate() {
         if (slopium$gate == null) slopium$gate = new TickGate();
         return slopium$gate;

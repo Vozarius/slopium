@@ -15,6 +15,11 @@ public abstract class SmartBlockEntityMixin implements CreateState {
     @Shadow private boolean initialized;
     @Override public boolean slopium$initialized() { return initialized; }
 
+    @Inject(method="markVirtual",at=@At("HEAD"))
+    private void slopium$virtual(CallbackInfo ci) {
+        ((TrackedBlockEntity)this).slopium$resetHiddenState();
+    }
+
     @Inject(method = "read", at = @At("RETURN"))
     private void slopium$wakeOnUpdate(CallbackInfo ci) {
         var be = (SmartBlockEntity) (Object) this;

@@ -100,6 +100,17 @@ class BenchmarkTest {
         }
     }
     private JsonObject config(){return new Gson().toJsonTree(new SlopiumConfig()).getAsJsonObject();}
+    @Test void analyzerActivatesBudgetAndTickerPrerequisites() {
+        var base=config();
+        base.addProperty("occludeCreateTicks",true);
+        var plan=BenchmarkPlan.build(base,true);
+        var indexed=plan.stream().filter(t->t.id().equals("linearTicks=true")).findFirst().orElseThrow().settings();
+        assertTrue(indexed.get("tickerBank").getAsBoolean() && indexed.get("distanceCreateTicks").getAsBoolean());
+        assertFalse(indexed.get("occludeCreateTicks").getAsBoolean());
+        var budget=plan.stream().filter(t->t.id().equals("createVisualBudgetUs=250")).findFirst().orElseThrow().settings();
+        assertTrue(budget.get("throttleCreateVisuals").getAsBoolean());
+        assertFalse(budget.get("freezeCreateAnimations").getAsBoolean());
+    }
     @Test void planIsDeterministicBoundedAndDoesNotMutateSavedSettings(){
         var saved=config();saved.addProperty("enabled",false);saved.addProperty("frameGenerationMode","SIMPLE");var copy=saved.deepCopy();
         var plan=BenchmarkPlan.build(saved,true);

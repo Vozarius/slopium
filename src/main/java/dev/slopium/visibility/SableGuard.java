@@ -15,8 +15,7 @@ public final class SableGuard {
     private static MethodHandle container, inBounds;
     private SableGuard() {}
     private static final class Version {
-        static final boolean COLUMN = net.neoforged.fml.ModList.get().getModContainerById("sable")
-            .map(mod -> "2.0.5".equals(mod.getModInfo().getVersion().toString())).orElse(false);
+        static final boolean COLUMN = Slopium.supports(dev.slopium.compat.IntegrationPolicy.Module.SABLE_COLUMNS);
     }
     static boolean columnBounds() { return !Slopium.sableAvailable() || Version.COLUMN; }
     static boolean failed() { return failed; }

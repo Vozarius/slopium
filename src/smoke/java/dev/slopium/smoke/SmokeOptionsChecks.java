@@ -16,12 +16,44 @@ final class SmokeOptionsChecks {
     static Object enumValue(String key,String name){
         return Enum.valueOf(((Enum)option(key).getBinding().load()).getDeclaringClass(),name);
     }
+    static void iris() {
+        var mod=ConfigManager.CONFIG.getModOptions().stream().filter(m->m.configId().equals("slopium")).findFirst().orElseThrow();
+        var ids=new HashSet<String>();
+        try {
+            var id=Option.class.getDeclaredField("id");
+            id.setAccessible(true);
+            for (var page:mod.pages()) for(var group:((OptionPage)page).groups()) for(var option:group.options()) {
+                var key=((ResourceLocation)id.get(option)).getPath();
+                if(!ids.add(key) || key.startsWith("frame_generation") ||
+                        Set.of("profiles","nv_terrain","gpu_glass_culling","visible_sections").contains(key))
+                    throw new AssertionError("Unavailable or duplicate option "+key);
+                if(option.getName().getString().startsWith("slopium.") || option.getTooltip().getString().startsWith("slopium."))
+                    throw new AssertionError("Missing translation "+key);
+            }
+            var dh=Class.forName("dev.slopium.client.Telemetry$DistantSettings").getDeclaredMethod("snapshot");
+            dh.setAccessible(true);
+            com.mojang.logging.LogUtils.getLogger().info("SLOPIUM_SMOKE: DH runtime config {}",dh.invoke(null));
+        } catch(ReflectiveOperationException e) { throw new AssertionError(e); }
+        for(String key:List.of("create_visual_budget","create_tick_bank","panel_lod","particles_per_tick","particle_space","distant_geometry","indexed_lighting","budget_xaero_writer"))
+            if(!ids.contains(key) || !option(key).isEnabled()) throw new AssertionError("Missing default control "+key);
+        if (dev.slopium.visibility.DistantWall.backend() == dev.slopium.compat.IntegrationPolicy.Terrain.WALL) {
+            value("camera_culling", false);
+            if (option("distant_geometry").isEnabled()) throw new AssertionError("Wall option without camera");
+            value("camera_culling", true);
+            if (!option("distant_geometry").isEnabled()) throw new AssertionError("Wall option not restored");
+        }
+        com.mojang.logging.LogUtils.getLogger().info("SLOPIUM_SMOKE: Iris compatible controls passed ({} controls)",ids.size());
+    }
+
     static void run()throws ReflectiveOperationException {
         var c=SlopiumConfig.get();var saved=new HashMap<java.lang.reflect.Field,Object>();
         for(var f:SlopiumConfig.class.getFields())saved.put(f,f.get(c));
         try {
             var render=(IntegerOption)ConfigManager.CONFIG.getOption(ResourceLocation.parse("sodium:general.render_distance"));
             render.modifyValue(12);value("enabled",true);value("visible_sections",true);
+            value("gpu_glass_culling",false);
+            if(option("visible_sections").isEnabled()||option("minimum_sections").isEnabled())throw new AssertionError("Inactive GPU pass");
+            value("gpu_glass_culling",true);
             var minimum=(IntegerOption)option("minimum_sections");
             if(minimum.getSteppedValidator().max()!=11||!minimum.isEnabled())throw new AssertionError("Section range is not bound to pending view distance");
             minimum.modifyValue(11);render.modifyValue(5);
@@ -65,6 +97,10 @@ final class SmokeOptionsChecks {
             if(option("frame_generation_amortize").isEnabled())throw new AssertionError("Inactive amortization enabled");
             if(option("frame_generation_multiplier").isEnabled()||option("frame_generation_mark").isEnabled())throw new AssertionError("Inactive FG multiplier/marker enabled");
             if(option("particle_render_distance").isEnabled())throw new AssertionError("Inactive radius enabled");
+            value("particle_budget",false);
+            if(option("particles_per_tick").isEnabled()) throw new AssertionError("Particle budget controls conflict");
+            value("particle_budget",true);
+            if(!option("particles_per_tick").isEnabled()) throw new AssertionError("Particle rate unavailable");
             value("particle_range",true);
             if(!option("particle_render_distance").isEnabled())throw new AssertionError("Radius did not react to unsaved toggle");
             value("particle_visibility",enumValue("particle_visibility","ALL"));
@@ -72,6 +108,7 @@ final class SmokeOptionsChecks {
             value("particle_visibility",enumValue("particle_visibility","OFF"));
             if(!option("particle_visibility").isEnabled())throw new AssertionError("Particle controls did not restore");
             for(String wall:List.of("particle_visibility","create_visibility","flywheel_visibility","animation_visibility")){
+                if(!Slopium.loaded("create") && !Slopium.loaded("flywheel") && !wall.equals("particle_visibility"))continue;
                 option(wall).getBinding().save(enumValue(wall,"ALL"));
                 if(!option(wall).getBinding().load().toString().equals("ALL"))throw new AssertionError("Full mode migration failed");
                 option(wall).getBinding().save(enumValue(wall,"ANY"));
@@ -81,6 +118,7 @@ final class SmokeOptionsChecks {
             }
             if(Slopium.loaded("create")){
                 value("block_models",enumValue("block_models","SHOW"));
+                value("city_cadence",true);value("create_tick_interval",20);
                 value("create_tick_mode",enumValue("create_tick_mode","DISTANCE"));
                 if(!option("create_tick_distance").isEnabled() || option("hidden_grace").isEnabled())throw new AssertionError("Distance controls conflict");
                 c.throttleHiddenCreate=true;c.occludeCreateTicks=true;c.distanceCreateTicks=true;
@@ -88,15 +126,44 @@ final class SmokeOptionsChecks {
                 if(c.occludeCreateTicks || c.throttleHiddenCreate || !c.distanceCreateTicks)throw new AssertionError("Competing tick flags not cleared");
                 value("create_tick_mode",enumValue("create_tick_mode","ANY"));
                 if(option("create_tick_distance").isEnabled() || !option("hidden_grace").isEnabled())throw new AssertionError("Wall controls conflict");
-                value("create_tick_mode",enumValue("create_tick_mode","ALL"));
-                if(!option("create_tick_mode").isEnabled() || option("tick_interval").isEnabled())throw new AssertionError("Freeze override failed");
+                if(option("create_tick_bank").isEnabled() || option("city_cadence").isEnabled())throw new AssertionError("Distance controls in wall mode");
+                value("city_cadence",true);value("create_tick_interval",20);
+                value("create_tick_mode",enumValue("create_tick_mode","DISTANCE"));
+                if(!option("create_tick_bank").isEnabled())throw new AssertionError("Ticker bank unavailable");
+                for(String mode : List.of("INDEXED","NORMAL","BATCH","EARLY")) {
+                    option("create_tick_bank").getBinding().save(enumValue("create_tick_bank",mode));
+                    if(!option("create_tick_bank").getBinding().load().toString().equals(mode)
+                        || c.linearTicks!=mode.equals("INDEXED") || c.batchCreateTicks==mode.equals("NORMAL")
+                        || c.tickerBank!=(mode.equals("INDEXED") || mode.equals("EARLY"))) throw new AssertionError(mode);
+                }
+                value("city_cadence",false);
+                if(!option("hidden_grace").isEnabled()) throw new AssertionError("Distance grace missing");
+                value("animation_visibility",enumValue("animation_visibility","OPAQUE"));
+                value("create_visuals",false);
+                if(option("create_visual_budget").isEnabled()) throw new AssertionError("Inactive budget");
+                value("create_visuals",true);
+                if(!option("create_visual_budget").isEnabled()) throw new AssertionError("Budget unavailable");
+                option("create_visual_budget").getBinding().save(350);
+                if(c.createVisualBudgetUs!=350)throw new AssertionError("Lost user budget");
+                value("factory_items",false);
+                value("factory_connection_mode",enumValue("factory_connection_mode","SHOW"));
+                if(option("panel_lod").isEnabled())throw new AssertionError("Inactive panel LOD");
                 value("block_models",enumValue("block_models","SHOW"));value("factory_connection_mode",enumValue("factory_connection_mode","NEAR"));
                 if(!option("factory_connection_distance").isEnabled())throw new AssertionError("Connection radius disabled");
                 value("factory_connection_mode",enumValue("factory_connection_mode","HIDE"));
                 if(option("factory_connection_distance").isEnabled())throw new AssertionError("Hidden connections still have active radius");
             }
+            value("item_lod",true);value("item_impostors",true);
+            value("item_range",true);value("item_render_distance",8);
+            for(String key:List.of("item_lod_distance","item_impostor_distance"))
+                if(((IntegerOption)option(key)).getSteppedValidator().max()!=7) throw new AssertionError("Unreachable item LOD "+key);
+            value("item_render_distance",0);
+            if(option("item_impostors").isEnabled()||option("item_lod_distance").isEnabled()) throw new AssertionError("Empty item range");
+            value("item_range",false);
+            if(!option("item_impostors").isEnabled()||((IntegerOption)option("item_lod_distance")).getSteppedValidator().max()!=512)
+                throw new AssertionError("Item LOD range did not restore");
             value("block_models",enumValue("block_models","HIDE"));
-            if(option("create_visibility").isEnabled() || option("factory_items").isEnabled() || option("be_render_distance").isEnabled())throw new AssertionError("Global model cut did not override controls");
+            if((Slopium.loaded("create") && (option("create_visibility").isEnabled() || option("factory_items").isEnabled())) || option("be_render_distance").isEnabled())throw new AssertionError("Global model cut did not override controls");
             value("enabled",false);
             if(option("particle_visibility").isEnabled() || !option("enabled").isEnabled() || !option("diagnostics").isEnabled())throw new AssertionError("Global enable dependency failed");
             if(!option("frame_generation_mode").isEnabled())throw new AssertionError("FG disabled with optimizations");

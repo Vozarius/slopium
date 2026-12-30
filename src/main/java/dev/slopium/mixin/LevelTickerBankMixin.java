@@ -23,6 +23,8 @@ abstract class LevelTickerBankMixin {
         if(!((Object)this instanceof ClientLevel world) || !dev.slopium.client.Slopium.createAvailable()
                 || !CreateDistanceControl.bankActive(world)
                 || !world.tickRateManager().runsNormally()) return it;
+        if (dev.slopium.client.SlopiumConfig.get().linearTicks)
+            return new TickCursor<>(it, dev.slopium.visibility.TickIndex.begin(list.size())::asleep);
         return new TickCursor<>(it, t->t instanceof ScheduledTicker scheduled && scheduled.slopium$asleep());
     }
 }

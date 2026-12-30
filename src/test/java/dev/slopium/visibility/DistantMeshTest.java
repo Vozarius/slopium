@@ -1,0 +1,116 @@
+package dev.slopium.visibility;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import org.joml.Matrix4f;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class DistantMeshTest {
+    private static void plane(ByteBuffer b,int z,boolean reverse,int count) {
+        for(int i=0;i<count;i++) for(int k=0;k<4;k++) {
+            int v=reverse ? (4-k)%4 : k;
+            b.putShort((short)(v==1 || v==2 ? 10 : 0)).putShort((short)(v>=2 ? 10 : 0)).putShort((short)z)
+                .putShort((short)0).putLong(0);
+        }
+    }
+
+    private static DistantMesh.View view(float clip) {
+        var v=new DistantMesh.View();
+        assertTrue(v.setup(new Matrix4f().perspective(1.2f,1.6f,.1f,4000).get(new float[16]),clip,2560,1385));
+        return v;
+    }
+
+    @Test void rejectBackFacesWithoutReorderingOrEatingTail() {
+        var data=ByteBuffer.allocate(64*519).order(ByteOrder.nativeOrder());
+        plane(data,20,false,256);
+        plane(data,40,true,256);
+        plane(data,80,false,7);
+        data.flip();
+        var mesh=DistantMesh.build(data,519*4);
+        int[] first=new int[2],counts=new int[2];
+        assertEquals(2,mesh.ranges(view(0),519*4,-5,-5,-160,first,counts));
+        assertArrayEquals(new int[]{0,512},first);
+        assertArrayEquals(new int[]{256,7},counts);
+        assertEquals(0,data.position());
+        assertEquals(0,mesh.ranges(view(200),519*4,-5,-5,-160,first,counts));
+        assertEquals(0,mesh.ranges(view(0),519*4,-5,-5,80,first,counts));
+        assertEquals(-1,mesh.ranges(view(0),518*4,-5,-5,-160,first,counts));
+        assertEquals(-1,mesh.ranges(view(0),519*4,-5,-5,-160,new int[1],counts));
+    }
+
+    @Test void cachedDrawsDependOnViewClipAndExactOffset() {
+        var b=ByteBuffer.allocate(64*513).order(ByteOrder.nativeOrder());
+        plane(b,10,false,256);
+        plane(b,50,true,256);
+        plane(b,90,false,1);
+        var mesh=DistantMesh.build(b.flip(),513*4);
+        var view=new DistantMesh.View();
+        int[] first=new int[4],counts=new int[4];
+        float[] p=new Matrix4f().perspective(1.1f,1.6f,.2f,3000).get(new float[16]);
+        for(int pass=0;pass<3;pass++) {
+            java.util.Arrays.fill(first,-99);
+            java.util.Arrays.fill(counts,-99);
+            assertTrue(view.setup(p,0,2560,1385));
+            assertEquals(2,mesh.ranges(view,513*4,0,0,-200,first,counts));
+            assertEquals(512,first[1]);
+            assertEquals(1,counts[1]);
+        }
+        assertEquals(0,mesh.ranges(view,513*4,900,0,-200,first,counts));
+        assertEquals(2,mesh.ranges(view,513*4,0,0,-200,first,counts));
+        assertTrue(view.setup(p,500,2560,1385));
+        assertEquals(0,mesh.ranges(view,513*4,0,0,-200,first,counts));
+        new Matrix4f().set(p).rotateY((float)Math.PI).get(p);
+        assertTrue(view.setup(p,0,2560,1385));
+        assertEquals(0,mesh.ranges(view,513*4,0,0,-200,first,counts));
+        assertEquals(1,mesh.ranges(view,513*4,0,0,200,first,counts));
+        assertEquals(256,first[0]);
+        assertEquals(256,counts[0]);
+    }
+
+    @Test void allSixFacesAndCameraRotationsKeepFrontWinding() {
+        for(int axis=0;axis<3;axis++) for(int sign:new int[]{-1,1}) {
+            var b=ByteBuffer.allocate(64).order(ByteOrder.nativeOrder());
+            for(int i=0;i<4;i++) {
+                int k=sign>0 ? i : (4-i)%4;
+                int[] point={5,5,5};
+                point[(axis+1)%3]=k==1 || k==2 ? 10 : 0;
+                point[(axis+2)%3]=k>=2 ? 10 : 0;
+                for(int v:point) b.putShort((short)v);
+                b.putShort((short)0).putLong(0);
+            }
+            var mesh=DistantMesh.build(b.flip(),4);
+            var view=new DistantMesh.View();
+            for(int side:new int[]{1,-1}) {
+                var off=new org.joml.Vector3f().setComponent(axis,side*100);
+                var up=axis==1 ? new org.joml.Vector3f(0,0,1) : new org.joml.Vector3f(0,1,0);
+                assertTrue(view.setup(new Matrix4f().perspective(1.2f,1.8f,.1f,4000f)
+                    .lookAt(new org.joml.Vector3f(),off,up).get(new float[16]),1,2560,1385));
+                assertEquals(side==sign ? 0 : -1,
+                    mesh.ranges(view,4,off.x-5,off.y-5,off.z-5,new int[4],new int[4]));
+            }
+        }
+    }
+
+    @Test void nonPlanarMicroOffsetsDoNotQualifyForBackfaceRejection() {
+        var b=ByteBuffer.allocate(64).order(ByteOrder.nativeOrder());
+        plane(b,10,true,1);
+        b.putShort(6,(short)0x1000);
+        var mesh=DistantMesh.build(b.flip(),4);
+        assertEquals(-1,mesh.ranges(view(0),4,0,0,-200,new int[4],new int[4]));
+    }
+
+    @Test void uncertainBoundsReturnToDh() {
+        var data=ByteBuffer.allocate(128).order(ByteOrder.nativeOrder());
+        plane(data,1,true,1);
+        plane(data,0,false,1);
+        data.flip();
+        int[] scratch=new int[3];
+        assertNull(DistantMesh.build(data,4));
+        assertFalse(new DistantMesh.View().setup(new Matrix4f().get(new float[16]),0,2560,1385));
+        var mesh=DistantMesh.build(data,8);
+        assertEquals(-1,mesh.ranges(view(0),8,-5,-5,-300,scratch,scratch));
+        assertEquals(-1,mesh.ranges(view(0),8,Float.NaN,0,-300,scratch,scratch));
+        assertEquals(-1,mesh.ranges(view(300),8,-5,-5,-300,scratch,scratch));
+    }
+}

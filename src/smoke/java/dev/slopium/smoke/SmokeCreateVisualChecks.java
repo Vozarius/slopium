@@ -41,7 +41,7 @@ final class SmokeCreateVisualChecks {
             var side=net.minecraft.world.level.Level.class.getDeclaredField("isClientSide");side.setAccessible(true);side.setBoolean(level,true);
             var block=BuiltInRegistries.BLOCK.get(ResourceLocation.parse("create:chain_conveyor"));
             var be=((EntityBlock)block).newBlockEntity(new net.minecraft.core.BlockPos(200,0,0),block.defaultBlockState());be.setLevel(level);
-            c.enabled=true;c.freezeCreateAnimations=true;c.throttleCreateVisuals=c.throttleFlywheelDistance=false;
+            c.enabled=true;c.freezeCreateAnimations=true;c.throttleCreateVisuals=false;
             TaskExecutor executor=new TaskExecutor(){public int threadCount(){return 1;}public void execute(Runnable r){r.run();}};
             DynamicVisual.Context ctx=new DynamicVisual.Context(){
                 public net.minecraft.client.Camera camera(){return net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera();}

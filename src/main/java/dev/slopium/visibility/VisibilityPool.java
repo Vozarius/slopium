@@ -12,6 +12,7 @@ import java.util.*;
 public final class VisibilityPool {
     private record Key(int x, int y, int z, boolean mechanism) {}
     private static final class Entry {
+        Entry next;
         CameraCells.Cell cell;
         final Key key;
         Vec3 point;
@@ -49,7 +50,22 @@ public final class VisibilityPool {
         if(handle.entry!=null)handle.entry.requested=Slopium.frame();
         return handle.entry;
     }
-    private static final Map<Key,Entry> TABLE=new HashMap<>();
+    // Max 16K entries per kind. Hash all coordinates independently: the old
+    // record hash aliases adjacent strips of the same plane every 31 cells.
+    // Probe without materializing a key for every particle on every frame.
+    private static final Entry[] TABLE=new Entry[65536];
+    private static int slot(int x,int y,int z,boolean mechanism) {
+        int h=x*0x8da6b343 ^ y*0xd8163841 ^ z*0xcb1ab31f;
+        return (h ^ (h>>>16) ^ (mechanism?0x8000:0)) & 65535;
+    }
+    private static Entry find(int at,int x,int y,int z,boolean mechanism) {
+        for(Entry e=TABLE[at];e!=null;e=e.next) {
+            var k=e.key;
+            if(k.x==x && k.y==y && k.z==z && k.mechanism==mechanism) return e;
+        }
+        return null;
+    }
+    public static int size() { return createEntries+particleEntries; }
     private static final ArrayDeque<Entry> CREATE=new ArrayDeque<>(), PARTICLES=new ArrayDeque<>(), SWEEP=new ArrayDeque<>();
     private static ClientLevel world;
     private static net.minecraft.client.renderer.culling.Frustum cameraFrustum;
@@ -64,7 +80,7 @@ public final class VisibilityPool {
 
     private static void world(ClientLevel level) {
         if(world==level) return;
-        generation++; CELLS.clear(); TABLE.clear(); CREATE.clear(); PARTICLES.clear(); SWEEP.clear();
+        generation++; CELLS.clear(); Arrays.fill(TABLE,null); CREATE.clear(); PARTICLES.clear(); SWEEP.clear();
         VisibilityGeometry.reset();
         SectionVisibility.clear();
         cameraFrustum=null;cameraFrame=Long.MIN_VALUE;
@@ -73,7 +89,22 @@ public final class VisibilityPool {
     }
     public static void clear() { world(null); }
     private static void discard(Entry e) {
-        if(TABLE.remove(e.key,e)) { e.live=false; if(e.cell!=null) CELLS.leave(e.cell); if(e.key.mechanism) createEntries--; else particleEntries--; }
+        if(!e.live) return;
+        var k=e.key;
+        int at=slot(k.x,k.y,k.z,k.mechanism);
+        Entry prev=null;
+        for(Entry item=TABLE[at];item!=null;item=item.next) {
+            if(item==e) {
+                if(prev==null) TABLE[at]=e.next;
+                else prev.next=e.next;
+                e.next=null;
+                e.live=false;
+                if(e.cell!=null) CELLS.leave(e.cell);
+                if(k.mechanism) createEntries--; else particleEntries--;
+                return;
+            }
+            prev=item;
+        }
     }
     private static boolean finite(Vec3 p) { return Double.isFinite(p.x)&&Double.isFinite(p.y)&&Double.isFinite(p.z); }
     private static void enqueue(Entry e) {
@@ -129,11 +160,14 @@ public final class VisibilityPool {
         return e.outside;
     }
     private static Entry entry(Vec3 point,boolean mechanism) {
-        Key key=new Key((int)Math.floor(point.x*8),(int)Math.floor(point.y*8),(int)Math.floor(point.z*8),mechanism);
-        Entry e=TABLE.get(key);
+        int x=(int)Math.floor(point.x*8),y=(int)Math.floor(point.y*8),z=(int)Math.floor(point.z*8);
+        int at=slot(x,y,z,mechanism);
+        Entry e=find(at,x,y,z,mechanism);
         if(e==null) {
             if((mechanism?createEntries:particleEntries)>=16384) return null;
-            e=new Entry(key,point);TABLE.put(key,e);SWEEP.addLast(e);
+            e=new Entry(new Key(x,y,z,mechanism),point);
+            e.next=TABLE[at]; TABLE[at]=e;
+            SWEEP.addLast(e);
             if(mechanism) createEntries++;else particleEntries++;
         }
         e.point=point;e.requested=Slopium.frame();return e;
@@ -249,7 +283,7 @@ public final class VisibilityPool {
         world(mc.level);
         if(world==null||!finite(eye)||processed==Slopium.frame()) return;
         processed=Slopium.frame();
-        if(TABLE.isEmpty()) return;
+        if(size()==0) return;
         long start=System.nanoTime();long totalDeadline=start+750_000;deadline=totalDeadline;steps=32768;
         // Snapshot queue lengths: requests are never processed twice in the same frame.
         int count=Math.min(512,CREATE.size()+PARTICLES.size());
@@ -272,14 +306,14 @@ public final class VisibilityPool {
             for(int i=0;i<sweepCount && System.nanoTime()<deadline;i++) {
                 Entry e=SWEEP.removeFirst();
                 if(!e.queued && processed-e.requested>120) discard(e);
-                else if(TABLE.get(e.key)==e) SWEEP.addLast(e);
+                else if(e.live) SWEEP.addLast(e);
             }
         } finally {
             if(SlopiumConfig.get().diagnostics) {
                 long cost=System.nanoTime()-start;
                 SlopiumStats.visibilityPasses++; SlopiumStats.visibilityNanos+=cost;
                 SlopiumStats.visibilityMaxNanos=Math.max(SlopiumStats.visibilityMaxNanos,cost);
-                SlopiumStats.visibilityEntries=TABLE.size();
+                SlopiumStats.visibilityEntries=size();
                 SlopiumStats.visibilityPending=CREATE.size()+PARTICLES.size();
             }
         }
@@ -356,7 +390,8 @@ public final class VisibilityPool {
     }
     public static String describe(BlockPos pos) {
         Vec3 p=Vec3.atCenterOf(pos);
-        Entry e=TABLE.get(new Key((int)Math.floor(p.x*8),(int)Math.floor(p.y*8),(int)Math.floor(p.z*8),true));
+        int x=(int)Math.floor(p.x*8),y=(int)Math.floor(p.y*8),z=(int)Math.floor(p.z*8);
+        Entry e=find(slot(x,y,z,true),x,y,z,true);
         return e==null?"Pool: not requested": "Pool: opaque="+((e.knownMask&1)!=0?(e.result&1)!=0:"unknown")
             +" | any="+((e.knownMask&2)!=0?(e.result&2)!=0:"unknown")+" | queued="+e.queued
             +" | sample age="+(e.known?Slopium.frame()-e.sampled:"never")+" frames | blocker="+e.witness+" | any blocker="+e.anyWitness;

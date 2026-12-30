@@ -4,5 +4,6 @@ build/
 run/
 out/
 *.log
+/logs/*.log.gz
 analysis/__pycache__/
 

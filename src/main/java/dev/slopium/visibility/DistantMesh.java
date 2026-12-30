@@ -1,0 +1,170 @@
+package dev.slopium.visibility;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import org.joml.Matrix4f;
+import org.joml.Vector4f;
+
+/** Metadata only. DH owns all buffers and their locks. No vertex data survives upload. */
+public final class DistantMesh {
+    public interface Source { DistantMesh slopium$mesh(); }
+    public static long submitted, omitted, discardedBuffers, buffers;
+    private static final int STRIDE=16, QUAD=4*STRIDE, GROUP=256;
+    private final int quads;
+    private final int[] bounds;
+    private static final int WIDTH=7;
+    // Render-thread cache. The key belongs to one exact pass transform and
+    // uniforms. Buffer replacement creates a different DistantMesh.
+    private Object lastView;
+    private float lastX,lastY,lastZ;
+    private int lastRuns, lastKept;
+    private int[] saved;
+
+    private DistantMesh(int quads) {
+        this.quads=quads;
+        bounds=new int[((quads+GROUP-1)/GROUP)*WIDTH];
+    }
+
+    /** DH 3.3.3 GL layout. One index pattern (012,230), unsigned shorts for xyz.
+     * Only a planar, consistently wound rectangle receives a direction. */
+    public static DistantMesh build(ByteBuffer source,int vertices) {
+        if(source==null || vertices<4 || (vertices&3)!=0 || source.remaining()!=vertices*(long)STRIDE
+                || source.order()!=ByteOrder.nativeOrder()) return null;
+        var mesh=new DistantMesh(vertices/4);
+        int[] box=mesh.bounds;
+        int offset=source.position();
+        for(int i=0;i<box.length;i+=WIDTH) {
+            int end=offset+Math.min(GROUP*QUAD,source.limit()-offset);
+            int minX=65535,minY=65535,minZ=65535,maxX=0,maxY=0,maxZ=0, face=-1;
+            for(;offset<end;offset+=QUAD) {
+                for(int p=offset;p<offset+QUAD;p+=STRIDE) {
+                    int x=source.getChar(p),y=source.getChar(p+2),z=source.getChar(p+4);
+                    minX=Math.min(minX,x); maxX=Math.max(maxX,x);
+                    minY=Math.min(minY,y); maxY=Math.max(maxY,y);
+                    minZ=Math.min(minZ,z); maxZ=Math.max(maxZ,z);
+                }
+                if(face!=0) {
+                    int normal=normal(source,offset);
+                    face=face<0 || face==normal ? normal : 0;
+                }
+            }
+            box[i]=minX; box[i+1]=minY; box[i+2]=minZ;
+            box[i+3]=maxX; box[i+4]=maxY; box[i+5]=maxZ;
+            box[i+6]=face;
+        }
+        return mesh;
+    }
+
+    private static int normal(ByteBuffer b,int p) {
+        // DH's shader changes x/z by up to 0.01. Require the exact same
+        // micro offset on the constant axis of all four vertices.
+        int meta=b.getChar(p+6);
+        int diff=(meta^b.getChar(p+22))|(meta^b.getChar(p+38))|(meta^b.getChar(p+54));
+        for(int a=0;a<3;a++) {
+            if((diff & (a==0?0x300:a==2?0x3000:0))!=0) continue;
+            int k=p+2*a, plane=b.getChar(k);
+            if(plane!=b.getChar(k+16) || plane!=b.getChar(k+32) || plane!=b.getChar(k+48)) continue;
+            int u=p+2*((a+1)%3), v=p+2*((a+2)%3);
+            int x=b.getChar(u), y=b.getChar(v);
+            int dx=b.getChar(u+32)-x, dy=b.getChar(v+32)-y;
+            if(dx==0 || dy==0) return 0;
+            int x1=b.getChar(u+16)-x,y1=b.getChar(v+16)-y;
+            int x3=b.getChar(u+48)-x,y3=b.getChar(v+48)-y;
+            if(x1==dx && y1==0 && x3==0 && y3==dy) return 1+2*a+((dx^dy)<0?1:0);
+            if(x1==0 && y1==dy && x3==dx && y3==0) return 1+2*a+((dx^dy)<0?0:1);
+            return 0;
+        }
+        return 0;
+    }
+
+    /** Exact program uniforms once per pass. The perspective eye is the
+     * preimage of clip (0,0,1,0). TAA xy jitter cannot change the winding. */
+    public static final class View {
+        private float eyeX,eyeY,eyeZ,clipSq;
+        private Object stamp;
+        private float lastWidth,lastHeight,lastClip;
+        private final float[] lastMatrix=new float[16];
+        private final Matrix4f matrix=new Matrix4f();
+        private final Vector4f eye=new Vector4f();
+        private final org.joml.FrustumIntersection frustum=new org.joml.FrustumIntersection();
+        public boolean setup(float[] m,float clip,float width,float height) {
+            if(!(width>=32 && height>=32 && clip>=0 && clip<32768)) return false;
+            if(stamp!=null && lastWidth==width && lastHeight==height && lastClip==clip &&
+                    java.util.Arrays.equals(m,lastMatrix)) return true;
+            matrix.set(m);
+            float det=m[3]*(m[4]*m[9]-m[8]*m[5])+m[7]*(m[8]*m[1]-m[0]*m[9])+m[11]*(m[0]*m[5]-m[4]*m[1]);
+            if(!(det<-.00001f) || !matrix.isFinite()) return false;
+            matrix.invert().transform(eye.set(0,0,1,0));
+            if(!eye.isFinite() || Math.abs(eye.w)<1e-8f) return false;
+            eye.div(eye.w);
+            if(!eye.isFinite() || Math.abs(eye.x)+Math.abs(eye.y)+Math.abs(eye.z)>64) return false;
+            eyeX=eye.x; eyeY=eye.y; eyeZ=eye.z;
+            // Expand by more than two pixels for the DH TAA jitter.
+            frustum.set(matrix.set(m).scaleLocal(width/(width+6),height/(height+6),1));
+            clipSq=Math.max(0,clip-1)*Math.max(0,clip-1);
+            System.arraycopy(m,0,lastMatrix,0,16);
+            lastWidth=width; lastHeight=height; lastClip=clip;
+            stamp=new Object();
+            return true;
+        }
+
+        boolean reject(float x,float y,float z,float X,float Y,float Z,int face) {
+            float dx=Math.max(Math.abs(x),Math.abs(X)),dy=Math.max(Math.abs(y),Math.abs(Y)),dz=Math.max(Math.abs(z),Math.abs(Z));
+            if(dx*dx+dy*dy+dz*dz<clipSq) return true;
+            float margin=1+.003f*Math.max(dx,Math.max(dy,dz));
+            if(switch(face) {
+                case 1 -> x>eyeX+margin;
+                case 2 -> X<eyeX-margin;
+                case 3 -> y>eyeY+margin;
+                case 4 -> Y<eyeY-margin;
+                case 5 -> z>eyeZ+margin;
+                case 6 -> Z<eyeZ-margin;
+                default -> false;
+            }) return true;
+            return !frustum.testAab(x-1,y-1,z-1,X+1,Y+1,Z+1);
+        }
+    }
+
+    /** Stable subsequence, never reorder transparent primitives. */
+    public int ranges(View view,int vertices,float x,float y,float z,int[] first,int[] counts) {
+        if(vertices!=quads*4 || !Float.isFinite(x+y+z) || Math.max(Math.abs(x),Math.max(Math.abs(y),Math.abs(z)))>32768) return -1;
+        if(view.stamp==null) return -1;
+        if(lastView==view.stamp && lastX==x && lastY==y && lastZ==z) {
+            if(lastRuns>0) {
+                if(lastRuns>first.length || lastRuns>counts.length) return -1;
+                System.arraycopy(saved,0,first,0,lastRuns);
+                System.arraycopy(saved,lastRuns,counts,0,lastRuns);
+            }
+            return count(lastRuns,lastKept);
+        }
+        int runs=0, kept=0;
+        for(int i=0,q=0;i<bounds.length;i+=WIDTH,q+=GROUP) {
+            if(view.reject(x+bounds[i],y+bounds[i+1],z+bounds[i+2],
+                    x+bounds[i+3],y+bounds[i+4],z+bounds[i+5],bounds[i+6])) continue;
+            int n=Math.min(GROUP,quads-q);
+            if(runs>0 && first[runs-1]+counts[runs-1]==q) counts[runs-1]+=n;
+            else {
+                if(runs>=first.length || runs>=counts.length) return -1;
+                first[runs]=q; counts[runs++]=n;
+            }
+            kept+=n;
+        }
+        if(kept==quads) runs=-1;
+        if(runs>0) {
+            if(saved==null || saved.length<runs*2) saved=new int[Math.max(8,runs*2)];
+            System.arraycopy(first,0,saved,0,runs);
+            System.arraycopy(counts,0,saved,runs,runs);
+        }
+        lastRuns=runs; lastKept=kept; lastView=view.stamp;
+        lastX=x; lastY=y; lastZ=z;
+        return count(runs,kept);
+    }
+
+    private int count(int runs,int kept) {
+        buffers++;
+        submitted+=quads;
+        if(runs==0) discardedBuffers++;
+        omitted+=quads-kept;
+        return runs;
+    }
+}

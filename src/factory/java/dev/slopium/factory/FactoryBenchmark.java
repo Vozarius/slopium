@@ -42,7 +42,7 @@ public final class FactoryBenchmark {
     private static final BlockPos ORIGIN = new BlockPos(28, 69, 102); // absolute controller coordinates in factory04
     private final long id = System.currentTimeMillis();
     private final List<BlockPos> machines = new ArrayList<>();
-    private boolean started, building, measuring;
+    private boolean started, building, measuring, backedUp;
     private volatile boolean placed;
     private static boolean triple() { return MODE.equals("triple"); }
     private static int lift() { return triple() ? 96 : 0; }
@@ -58,6 +58,7 @@ public final class FactoryBenchmark {
     private CullTrial trial;
     private static final boolean BANK_AB=triple() && Boolean.getBoolean("slopium.factoryBankAB");
     private BankTrial bankTrial;
+    private static final String REPLAY=System.getProperty("slopium.factoryReplay");
     private final BeltProbe probe=new BeltProbe();
     private static final boolean REVERSE = metroTest() && Boolean.getBoolean("slopium.factoryReverse");
     private void profile(boolean city) throws Exception {
@@ -85,11 +86,17 @@ public final class FactoryBenchmark {
                 .getMethod("refreshOptions",boolean.class,boolean.class,boolean.class).invoke(null,false,false,false);
             return;
         }
-        var dispatcher = net.neoforged.neoforge.client.ClientCommandHandler.getDispatcher();
-        String action = city ? "city" : "restore";
-        if (dispatcher.execute("slopium factory " + action, net.neoforged.neoforge.client.ClientCommandHandler.getSource()) != 1)
-            throw new AssertionError(action);
+        var analysis=Class.forName("dev.slopium.benchmark.PerformanceAnalysis");
+        if(city) {
+            previousSettings=analysis.getMethod("snapshot").invoke(null);
+            var type=Class.forName("dev.slopium.client.SlopiumConfig");
+            type.getMethod("applyCityProfile").invoke(type.getMethod("get").invoke(null));
+        } else if(previousSettings!=null) {
+            analysis.getMethod("restore",previousSettings.getClass()).invoke(null,previousSettings);
+        }
+        Class.forName("dev.slopium.client.Slopium").getMethod("refreshOptions").invoke(null);
     }
+    private Object previousSettings;
     private volatile Throwable failure;
     private long warmup, start, last, firstTick;
     private long nextReadinessCheck;
@@ -170,16 +177,31 @@ public final class FactoryBenchmark {
                 mc.screen,mc.getOverlay(),placed,phase,ticks);
             lastProgress = System.nanoTime();
         }
+        // The freshly copied Still Life fixture carries an experimental worldgen marker.
+        // Make Minecraft's normal backup of this disposable copy. Never erase its cache.
+        if(REPLAY!=null && started && !backedUp && !building && mc.level==null
+                && mc.screen instanceof net.minecraft.client.gui.screens.BackupConfirmScreen screen
+                && screen.getTitle().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents text
+                && text.getKey().equals("selectWorld.backupQuestion.experimental")
+                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-38")) {
+            try {
+                backedUp=true;
+                var field=screen.getClass().getDeclaredField("onProceed");
+                field.setAccessible(true);
+                ((net.minecraft.client.gui.screens.BackupConfirmScreen.Listener)field.get(screen)).proceed(true,false);
+                return;
+            } catch(ReflectiveOperationException ex) { throw new AssertionError(ex); }
+        }
         // A release notification can replace the title before the overlay closes.
         // Never install updates or touch the player's profile from the fixture.
         if (triple() && !started && mc.level == null && mc.getOverlay() == null && mc.screen != null
                 && mc.screen.getClass().getName().equals("xaero.lib.client.gui.GuiUpdateAll")
-                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-35")) {
+                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-38")) {
             mc.setScreen(new TitleScreen());
         }
         if (!started && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
             started = true;
-            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-35" : ""))
+            if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-38" : ""))
                 || ModList.get().isLoaded("slopium") == MODE.equals("baseline")) throw new AssertionError("Wrong profile");
             if (!MODE.equals("baseline") && !cityTest() && !panelTest()) configure();
             mc.options.pauseOnLostFocus = false;
@@ -191,6 +213,13 @@ public final class FactoryBenchmark {
             mc.options.hideGui = true;
             mc.options.graphicsMode().set(net.minecraft.client.GraphicsStatus.FANCY);
             mc.options.particles().set(net.minecraft.client.ParticleStatus.ALL);
+            if(REPLAY!=null) {
+                try {
+                    String copy=copyFixture(mc.gameDirectory.toPath());
+                    mc.createWorldOpenFlows().openWorld(copy,()->{throw new AssertionError("Could not open factory copy");});
+                } catch(java.io.IOException ex) { throw new AssertionError("Factory replay copy failed",ex); }
+                return;
+            }
             mc.createWorldOpenFlows().createFreshLevel("factory-" + id,
                 new LevelSettings("Factory " + id, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
                     new GameRules(), WorldDataConfiguration.DEFAULT), new WorldOptions(42, false, false),
@@ -255,6 +284,31 @@ public final class FactoryBenchmark {
         } catch (ReflectiveOperationException ex) { throw new AssertionError("Could not configure Slopium", ex); }
     }
 
+    /** Reuse a completed smoke fixture without ever opening the source for writing.
+     * Each launch gets an independent world, including a private DH database. */
+    private String copyFixture(Path directory) throws java.io.IOException {
+        if(!triple() || !BANK_AB || !REPLAY.matches("[0-9]{13}")) throw new AssertionError("Invalid fixture");
+        Path root=directory.toRealPath();
+        if(!root.endsWith("run/smoke-factory-triple-38") || !Files.isRegularFile(root.resolve("factory-"+REPLAY+"-2.png")))
+            throw new AssertionError("Expected complete triple fixture");
+        Path saves=root.resolve("saves"), source=saves.resolve("factory-"+REPLAY);
+        if(!source.equals(source.toRealPath()) || !Files.isRegularFile(source.resolve("level.dat")))
+            throw new AssertionError("Invalid source path");
+        String name="replay-"+id;
+        Path dest=Files.createDirectory(saves.resolve(name));
+        try(var files=Files.walk(source)) {
+            for(var p:files.toList()) {
+                if(p.equals(source) || p.getFileName().toString().equals("session.lock")) continue;
+                if(Files.isSymbolicLink(p) || !p.toRealPath().equals(p)) throw new AssertionError("Linked world data");
+                var target=dest.resolve(source.relativize(p));
+                if(Files.isDirectory(p)) Files.createDirectory(target);
+                else Files.copy(p,target);
+            }
+        }
+        LOG.info("FACTORY replayed isolated copy of {} as {}",REPLAY,name);
+        return name;
+    }
+
     private void place(ServerLevel level) throws Exception {
         Path input = Path.of(System.getProperty("slopium.factoryFile"));
         String hash = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(input)));
@@ -285,6 +339,16 @@ public final class FactoryBenchmark {
             LOG.info("FACTORY world={} settings={} depth={} DH={}",generator.getClass().getName(),source.sourcePackId(),
                 generator.getGenDepth(), ModList.get().isLoaded("distanthorizons"));
             if (generator.getGenDepth() != 576) throw new AssertionError("Still Life settings missing");
+        }
+        if(REPLAY!=null) {
+            for(int offset:new int[]{0,-48,48}) for(Tag tag:blocks) {
+                CompoundTag entry=(CompoundTag)tag;
+                if(!entry.contains("nbt")) continue;
+                var xyz=entry.getList("pos",Tag.TAG_INT);
+                machines.add(ORIGIN.offset(xyz.getInt(0),xyz.getInt(1)+lift(),xyz.getInt(2)+offset));
+            }
+            // Do not place new blocks, inject speeds or reconstruct inventories on replay.
+            return;
         }
         for (int offset : triple() ? new int[]{0,-48,48} : new int[]{0}) {
             for (int pass = 0; pass < 2; pass++) for (Tag tag : blocks) {
@@ -417,16 +481,20 @@ public final class FactoryBenchmark {
                         mc.level.getChunkSource().getLoadedChunksCount(),missing);
                     if (missing > 0) return;
                     if(CULL_AB) CullTrial.wall(mc,net.minecraft.world.level.block.Blocks.STONE);
+                    if(BANK_AB && BankTrial.PARTICLES) BankTrial.verifySpace(true);
                     ready = true;
                     warmup = now;
                     return;
                 }
+                if(BANK_AB && BankTrial.PARTICLES && phase==0) BankTrial.verifySpace(false);
                 verifyResolution(mc);
                 if (triple()) {
                     int view = mc.options.getEffectiveRenderDistance();
                     String dh = Files.readString(Path.of("config/DistantHorizons.toml"));
                     boolean lod = dh.lines().anyMatch(line -> line.trim().equals("lodChunkRenderDistanceRadius = 256"));
-                    LOG.info("FACTORY view={} dh256={} loaded={}", view, lod, mc.level.getChunkSource().getLoadedChunksCount());
+                    boolean extreme=dh.contains("horizontalQuality = \"EXTREME\"") && dh.contains("verticalQuality = \"EXTREME\"") && dh.contains("enableCaveCulling = false");
+                    LOG.info("FACTORY view={} dh256={} extreme={} loaded={}", view, lod, extreme, mc.level.getChunkSource().getLoadedChunksCount());
+                    if(BANK_AB && !extreme) throw new AssertionError("Expected DH Extreme without cave culling");
                     if (view != 32 || !lod) throw new AssertionError("Expected 32/256");
                 }
                 inspect(mc);

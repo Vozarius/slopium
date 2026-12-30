@@ -6,10 +6,14 @@ import java.util.*;
 /** Deterministic, bounded screening, not an exhaustive Cartesian product. */
 public final class BenchmarkPlan {
     public record Trial(String id, String category, JsonObject settings, boolean control) {}
-    private static final Set<String> EXCLUDED = Set.of("enabled", "diagnostics", "throttleFlywheelDistance", "disableEntityShadows", "cullBreakingOverlays",
+    private static final Set<String> EXCLUDED = Set.of("enabled", "diagnostics",
         "opaqueGlassParticles", "createRenderAnyBlock", "flywheelAnyBlock", "animationAnyBlock", "tickAnyBlock", "sectionsAnyBlock");
     private static final Map<String,String> PARENTS = Map.of(
-        "visibleSections", "gpuGlassCulling", "lightQueryCache", "indexedLighting");
+        "visibleSections", "gpuGlassCulling", "lightQueryCache", "indexedLighting",
+        "spatialCulling", "cameraCulling", "groupBounds", "limitBlockEntityRendering",
+        "cityCadence", "distanceCreateTicks", "tickerBank", "distanceCreateTicks",
+        "batchCreateTicks", "distanceCreateTicks", "linearTicks", "tickerBank",
+        "sableLight", "createLight");
     private static final Set<String> TICK_MODES = Set.of("freezeCreateClientTicks","occludeCreateTicks",
         "distanceCreateTicks","throttleHiddenCreate");
     private static void enable(JsonObject settings,String key) {
@@ -38,7 +42,11 @@ public final class BenchmarkPlan {
                 ||key.startsWith("frameGeneration")||EXCLUDED.contains(key))continue;
             var c=base.deepCopy();boolean next=!entry.getValue().getAsBoolean();
             if(next)enable(c,key);else c.addProperty(key,false);
-            if(next&&PARENTS.containsKey(key))c.addProperty(PARENTS.get(key),true);
+            if(next) {
+                for (String parent=PARENTS.get(key);parent!=null;parent=PARENTS.get(parent)) enable(c,parent);
+            }
+            if(key.equals("batchCreateTicks")) c.addProperty("tickerBank",false);
+            if(key.equals("tickerBank") || key.equals("linearTicks")) c.addProperty("batchCreateTicks",true);
             variants.add(new Trial(key+"="+next, category(key), c,false));
         }
         for(boolean any:new boolean[]{false,true}) {
@@ -49,10 +57,10 @@ public final class BenchmarkPlan {
             c=base.deepCopy();c.addProperty("visibleSections",true);c.addProperty("gpuGlassCulling",true);c.addProperty("sectionsAnyBlock",any);
             variants.add(new Trial("sections="+(any?"any":"opaque"),"GPU section visibility; visual tradeoff",c,false));
         }
-        addGroup(variants,base,"particles",List.of("cacheParticleLight","particleRange","occludeParticles","particleBudget"));
+        addGroup(variants,base,"particles",List.of("cacheParticleSpace","cacheParticleLight","particleRange","occludeParticles","particleBudget"));
         addGroup(variants,base,"create",List.of("occludeCreateRendering","occludeFlywheel","occludeCreateAnimations","throttleCreateVisuals","factoryItemRange","factoryBulbRange","factoryConnectionRange"));
         addGroup(variants,base,"items",List.of("itemStackLod","itemImpostors","limitItemRendering"));
-        addGroup(variants,base,"combined",List.of("cacheParticleLight","particleRange","occludeParticles","particleBudget","occludeCreateRendering","occludeFlywheel","occludeCreateAnimations","throttleCreateVisuals","factoryItemRange","factoryBulbRange","factoryConnectionRange","itemStackLod","itemImpostors","limitItemRendering"));
+        addGroup(variants,base,"combined",List.of("cacheParticleSpace","cacheParticleLight","particleRange","occludeParticles","particleBudget","occludeCreateRendering","occludeFlywheel","occludeCreateAnimations","throttleCreateVisuals","factoryItemRange","factoryBulbRange","factoryConnectionRange","itemStackLod","itemImpostors","limitItemRendering"));
         for(String mode:List.of("SIMPLE","FSR"))for(boolean parallel:new boolean[]{false,true}) {
             var c=base.deepCopy();c.addProperty("frameGenerationMode",mode);c.addProperty("frameGenerationParallel",parallel);
             if(mode.equals("FSR"))c.addProperty("frameGenerationLowLatency",false);
@@ -66,6 +74,13 @@ public final class BenchmarkPlan {
             for(var pair:numeric)for(int distance:new int[]{16,64}) {
                 var c=base.deepCopy();c.addProperty(pair[1],true);c.addProperty(pair[0],distance);
                 variants.add(new Trial(pair[0]+"="+distance,"distance / visual tradeoff",c,false));
+            }
+            for(int budget:new int[]{0,250}) {
+                var c=base.deepCopy();
+                c.addProperty("freezeCreateAnimations",false);
+                c.addProperty("throttleCreateVisuals",true);
+                c.addProperty("createVisualBudgetUs",budget);
+                variants.add(new Trial("createVisualBudgetUs="+budget,"distant animation cadence",c,false));
             }
             for(int budget:new int[]{32,256}){var c=base.deepCopy();c.addProperty("particleBudget",true);c.addProperty("particlesPerTick",budget);variants.add(new Trial("particlesPerTick="+budget,"particle density tradeoff",c,false));}
             for(String[] pair:new String[][]{{"createVisualInterval","throttleCreateVisuals"},{"createTickInterval","distanceCreateTicks"},{"hiddenTickInterval","throttleHiddenCreate"}})

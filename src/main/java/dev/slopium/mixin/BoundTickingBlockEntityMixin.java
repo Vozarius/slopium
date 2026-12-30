@@ -29,7 +29,7 @@ public abstract class BoundTickingBlockEntityMixin implements dev.slopium.visibi
         if (blockEntity.getLevel() == null || !blockEntity.getLevel().isClientSide
                 || blockEntity.getBlockPos().getClass() != net.minecraft.core.BlockPos.class
                 || !dev.slopium.visibility.FixedClientTicker.VANILLA_POSITION.get(blockEntity.getClass())
-                || (blockEntity instanceof com.simibubi.create.foundation.blockEntity.SmartBlockEntity smart && smart.isVirtual())
+                || (slopium$create && CreateFreezeControl.virtual(blockEntity))
                 || dev.slopium.visibility.SableGuard.protects(blockEntity.getLevel(),blockEntity.getBlockPos())) return null;
         return blockEntity.getBlockPos();
     }
@@ -40,8 +40,10 @@ public abstract class BoundTickingBlockEntityMixin implements dev.slopium.visibi
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void slopium$classifyOnce(CallbackInfo ci) {
+        // Chunk promotion also constructs these wrappers on the integrated server.
+        if (blockEntity.getLevel() != null && !blockEntity.getLevel().isClientSide) return;
         slopium$create = Slopium.createAvailable() && CreateFreezeControl.isCandidate(blockEntity);
-        slopium$eligible = Slopium.createTickIntegrationAvailable() && CreateTickControl.isCandidate(blockEntity);
+        slopium$eligible = slopium$create && CreateTickControl.isCandidate(blockEntity);
     }
 
     @Unique private BlockState slopium$validState;
@@ -83,7 +85,8 @@ public abstract class BoundTickingBlockEntityMixin implements dev.slopium.visibi
         if (slopium$create && config.freezeCreateClientTicks && CreateFreezeControl.skipSelected(blockEntity, config.diagnostics)) return false;
         if (slopium$create && config.occludeCreateTicks) return !dev.slopium.visibility.CreateWallControl.skipTickSelected(blockEntity, config);
         if (slopium$create && config.distanceCreateTicks) return !dev.slopium.visibility.CreateDistanceControl.skipSelected(blockEntity, config);
-        return !slopium$eligible || !config.throttleHiddenCreate || !CreateTickControl.skipEligible(blockEntity, config);
+        return !slopium$eligible || !config.throttleHiddenCreate || !Slopium.createTickIntegrationAvailable()
+            || !CreateTickControl.skipEligible(blockEntity, config);
     }
 }
 

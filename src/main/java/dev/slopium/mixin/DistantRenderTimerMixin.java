@@ -13,7 +13,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets="com.seibel.distanthorizons.core.render.renderer.LodRenderer", remap=false)
 abstract class DistantRenderTimerMixin {
     // Leave DH's setup, clearing, uploads, resource lifetime and compositing intact.
-    @Inject(method="renderTerrain(Lcom/seibel/distanthorizons/core/wrapperInterfaces/render/renderPass/IDhTerrainRenderer;Lcom/seibel/distanthorizons/core/render/RenderBufferHandler;Lcom/seibel/distanthorizons/core/render/RenderParams;ZLcom/seibel/distanthorizons/core/wrapperInterfaces/minecraft/IProfilerWrapper;)V",
+    @Inject(method={"renderTerrain(Lcom/seibel/distanthorizons/api/interfaces/render/renderDef/IDhApiTerrainRenderer;Lcom/seibel/distanthorizons/core/render/RenderBufferHandler;Lcom/seibel/distanthorizons/core/render/RenderParam;Lcom/seibel/distanthorizons/api/enums/rendering/EDhApiTerrainRenderPass;)V",
+        "renderTerrain(Lcom/seibel/distanthorizons/core/wrapperInterfaces/render/renderPass/IDhTerrainRenderer;Lcom/seibel/distanthorizons/core/render/RenderBufferHandler;Lcom/seibel/distanthorizons/core/render/RenderParams;ZLcom/seibel/distanthorizons/core/wrapperInterfaces/minecraft/IProfilerWrapper;)V"},
         at=@At("HEAD"), cancellable=true, require=0)
     private void slopium$terrain(CallbackInfo ci) {
         if(dev.slopium.visibility.DistantWall.skip()) ci.cancel();
@@ -23,11 +24,13 @@ abstract class DistantRenderTimerMixin {
 
     @Inject(method="render", at=@At("HEAD"), require=0)
     private void slopium$start(CallbackInfo ci) {
+        Telemetry.drawCpu(true,true);
         slopium$timing=Telemetry.beginDraw(Telemetry.DH);
     }
 
     @Inject(method="render", at=@At("RETURN"), require=0)
     private void slopium$stop(CallbackInfo ci) {
+        Telemetry.drawCpu(true,false);
         if (slopium$timing) Telemetry.endDraw(Telemetry.DH);
     }
 }

@@ -8,6 +8,10 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 /** Diagnostic only. Never used for server worlds or virtual render worlds. */
 public final class CreateFreezeControl {
     private CreateFreezeControl() {}
+    // Keep references to optional Create classes out of vanilla mixin bytecode.
+    public static boolean virtual(BlockEntity be) {
+        return be instanceof SmartBlockEntity smart && smart.isVirtual();
+    }
     public static boolean isCandidate(BlockEntity be) { return be instanceof SmartBlockEntity; }
     public static boolean skip(BlockEntity be, boolean diagnostics) {
         return ProcessedBlocks.allows(be) && skipSelected(be, diagnostics);

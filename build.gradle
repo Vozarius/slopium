@@ -35,7 +35,7 @@ def smokeProfile = providers.gradleProperty('smokeProfile').getOrElse('full')
 def smokeDir = file("run/smoke-${smokeProfile}")
 def factoryMode = providers.gradleProperty('factoryMode').getOrElse('baseline')
 if (!(factoryMode in ['baseline','default','walls','tuned','telemetry','city','panels','near','metro','district','wall','detail','urban','menu','triple'])) throw new GradleException('Unknown factoryMode')
-def factoryDir = file("run/smoke-factory-${factoryMode}" + (factoryMode == "triple" ? "-35" : ""))
+def factoryDir = file("run/smoke-factory-${factoryMode}" + (factoryMode == "triple" ? "-38" : ""))
 
 neoForge {
     version = neo_version
@@ -65,9 +65,16 @@ neoForge {
             }
             if (project.hasProperty('factoryReverse') && !project.hasProperty('factoryCullAB')) jvmArgument '-Dslopium.factoryReverse=true'
             if (project.hasProperty('factoryJfr')) jvmArgument '-Dslopium.factoryJfr=true'
+            if (project.hasProperty('factoryReplay')) {
+                String source = project.property('factoryReplay')
+                if (factoryMode!='triple' || !(source ==~ /[0-9]{13}/) || !project.hasProperty('factoryBankAB'))
+                    throw new GradleException('Expected an isolated completed triple factory ID and -PfactoryBankAB')
+                jvmArgument "-Dslopium.factoryReplay=${source}"
+            }
             if (factoryMode == 'triple' && project.hasProperty('factoryBankAB')) {
                 if (project.hasProperty('factoryCullAB') || project.hasProperty('factoryReverse')) throw new GradleException('Run one experiment at a time')
                 jvmArgument '-Dslopium.factoryBankAB=true'
+                if (project.hasProperty('factoryParticleAB')) jvmArgument '-Dslopium.factoryParticleAB=true'
             }
             if (factoryMode == 'triple' && project.hasProperty('factoryCullAB')) jvmArgument '-Dslopium.factoryCullAB=true'
             if (factoryMode == 'triple' && project.hasProperty('factoryStream')) jvmArgument '-Dslopium.factoryStream=true'
@@ -89,6 +96,7 @@ neoForge {
             sourceSet = sourceSets.smoke
             gameDirectory = smokeDir
             jvmArgument '-Xmx4G'
+            if (smokeProfile in ['ec38','create38','ecLegacy38']) jvmArgument '-Dslopium.bindingSmoke=true'
             if (project.hasProperty('zgcSmoke')) jvmArgument '-XX:+UseZGC'
             if (project.hasProperty('analysisSmoke')) jvmArgument '-Dslopium.analysisSmoke=true'
             if (project.hasProperty('optimizationSmoke')) jvmArgument '-Dslopium.optimizationSmoke=true'
@@ -112,9 +120,25 @@ neoForge {
     }
 }
 
-def compatDir = layout.buildDirectory.dir('compat')
+// Steam 'n' Rails restores Log4j via URI.create. The generated Windows path
+// contains backslashes and spaces. Normalise only the two isolated dev runs.
+['smokeClient', 'factoryClient'].each { label ->
+    tasks.named("prepare"+label.capitalize()+"Run") {
+        doLast {
+            def argsFile = layout.buildDirectory.file("moddev/${label}RunVmArgs.txt").get().asFile
+            def uri = layout.buildDirectory.file("moddev/${label}Log4j2.xml").get().asFile.toURI().toASCIIString()
+            argsFile.text = argsFile.readLines().collect { line ->
+                line.startsWith('"-Dlog4j2.configurationFile=') ? '"-Dlog4j2.configurationFile=' + uri + '"' : line
+            }.join('\n') + '\n'
+        }
+    }
+}
+
+def apiJars = fileTree('reference/mods') { include 'sodium-neoforge-*.jar', 'create-1.21.1-*.jar' }
+// Keep previously extracted APIs out of the compile classpath when mods change.
+def compatDir = layout.buildDirectory.dir("compat/" + apiJars.files*.name.sort().join('_'))
 def extractCompat = tasks.register('extractCompat') {
-    inputs.files(fileTree('reference/mods') { include 'sodium-neoforge-*.jar'; include 'create-1.21.1-*.jar' })
+    inputs.files(apiJars)
     outputs.dir(compatDir)
     doLast {
         inputs.files.each { jar ->
@@ -137,7 +161,7 @@ dependencies {
     compileOnly fileTree('reference/mods') {
         include 'create-1.21.1-*.jar'
         include 'sodiumdynamiclights-*.jar'
-        include 'entityculling-*.jar'
+        include 'DistantHorizons-*-1.21.1-fabric-neoforge.jar'
     }
     compileOnly fileTree('reference/mods') { include 'spark-*.jar' }
     compileOnly files(extractCompat.map { compatDir.get().asFile.listFiles() ?: [] })
@@ -151,7 +175,9 @@ dependencies {
 if (project.hasProperty('withReferenceMods')) {
     def smokeMods = tasks.register('prepareSmokeMods', Copy) {
         from('reference/mods') {
-            if (smokeProfile == 'full') {
+            if (smokeProfile in ['full','iris37','pack38','noec38']) {
+                if (smokeProfile == 'noec38') exclude 'entityculling-*.jar'
+                if (smokeProfile == 'full') exclude 'iris-*.jar','iris_bonk-*.jar'
                 include '*.jar'
                 exclude 'create-dyn-light-forge-1.21.1-2.0.1.jar'
             } else {
@@ -161,13 +187,33 @@ if (project.hasProperty('withReferenceMods')) {
                     include 'create-1.21.1-*.jar', 'sodiumdynamiclights-*.jar'
                     include 'create-dyn-light-forge-1.21.1-2.0.1.jar'
                 }
-                if (smokeProfile == 'plain') exclude 'reeses-sodium-options-*.jar'
+                if (smokeProfile in ['create38','ec38','ecLegacy38']) include 'create-1.21.1-*.jar'
+                if (smokeProfile == 'ec38') include 'entityculling-*.jar'
+                if (smokeProfile in ['plain','sodium38']) exclude 'reeses-sodium-options-*.jar'
             }
+        }
+        if (smokeProfile == 'ecLegacy38') {
+            def ec = file('run/smoke-full/mods/entityculling-neoforge-1.10.5-mc1.21.1.jar')
+            if (!ec.isFile()) throw new GradleException('Missing archived smoke fixture for Entity Culling 1.10.5')
+            from(ec)
+        }
+        if (smokeProfile == 'iris37' && !fileTree('reference/mods').matching { include 'iris-*.jar' }.files) {
+            def irisJar = file(providers.gradleProperty('factoryIris').getOrElse(''))
+            if (!irisJar.isFile() || !irisJar.name.startsWith('iris-') || !irisJar.name.endsWith('.jar'))
+                throw new GradleException('Supply -PfactoryIris=<absolute path to Iris JAR>')
+            from(irisJar)
         }
         into new File(smokeDir, 'mods')
         doLast {
             def options = new File(smokeDir, 'options.txt')
             if (!options.exists()) options.text = 'lang:ru_ru\nguiScale:2\n'
+            if (smokeProfile in ['pack38','noec38']) {
+                def fml = new File(smokeDir, 'config/fml.toml')
+                fml.parentFile.mkdirs()
+                if (!fml.exists()) fml.text = 'maxThreads = 1\n'
+                def dh = new File(smokeDir, 'config/DistantHorizons.toml')
+                if (!dh.exists()) dh.text = '[client.advanced.autoUpdater]\nenableAutoUpdater = false\n'
+            }
         }
     }
     tasks.named('runSmokeClient') {
@@ -192,7 +238,7 @@ def factoryMods = tasks.register('prepareFactoryMods', Copy) {
         include '*.jar'
         exclude 'create-dyn-light-forge-1.21.1-2.0.1.jar'
     }
-    if (factoryMode == 'triple' && project.hasProperty('factoryIris')) {
+    if (factoryMode == 'triple' && project.hasProperty('factoryIris') && !fileTree('reference/mods').matching { include 'iris-*.jar' }.files) {
         def irisJar = file(project.property('factoryIris'))
         if (!irisJar.isFile() || !irisJar.name.startsWith('iris-') || !irisJar.name.endsWith('.jar'))
             throw new GradleException('Supply -PfactoryIris=<absolute path to Iris JAR>')
@@ -266,7 +312,7 @@ def nativeFsr = tasks.register('buildNativeFsr', Exec) {
 }
 tasks.named('processResources') { dependsOn nativeFsr }
 tasks.named('jar') {
-    archiveVersion = 'beta-35'
+    archiveVersion = 'beta-38'
     from('LICENSE') { rename { 'LICENSE-slopium' } }
     from('licenses') { into 'licenses' }
     from('src/main/java/dev/slopium/framegen/reference') { into 'sources/dev/slopium/framegen/reference' }
@@ -275,12 +321,14 @@ tasks.named('jar') {
 
 java.withSourcesJar()
 tasks.named('sourcesJar') {
-    archiveVersion = 'beta-35'
+    archiveVersion = 'beta-38'
     from('LICENSE'); from('README.md'); from('THIRD_PARTY_NOTICES.md')
     from('docs/BETA19_TESTS.ru.md') { into 'docs' }
     from('docs/BETA20_TESTS.ru.md') { into 'docs' }
-    from('docs') { include 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md', 'BETA27.ru.md', 'BETA28.ru.md', 'BETA29.ru.md', 'BETA30.ru.md', 'BETA31.ru.md', 'BETA32.ru.md', 'BETA33.ru.md', 'BETA34.ru.md', 'BETA35.ru.md'; into 'docs' }
+    from('docs') { include 'HISTORY.ru.md', 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md', 'BETA27.ru.md', 'BETA28.ru.md', 'BETA29.ru.md', 'BETA30.ru.md', 'BETA31.ru.md', 'BETA32.ru.md', 'BETA33.ru.md', 'BETA34.ru.md', 'BETA35.ru.md', 'BETA36.ru.md', 'BETA37.ru.md', 'BETA38.ru.md', 'CLIENT_OPTIMIZATION.ru.md'; into 'docs' }
     from('src/factory') { into 'src/factory' }
+    from('src/smoke') { into 'src/smoke' }
+    from('src/test') { into 'src/test' }
     from('analysis') { include 'compare_telemetry.py', 'compare_culling.py', 'compare_bank.py'; into 'analysis' }
     from('licenses') { into 'licenses' }
     from('native') { into 'native' }

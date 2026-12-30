@@ -1,5 +1,7 @@
 package dev.slopium.client;
 
+import dev.slopium.compat.IntegrationPolicy.Module;
+
 import com.mojang.brigadier.Command;
 import dev.slopium.light.SodiumLightBridge;
 import net.minecraft.client.Minecraft;
@@ -31,6 +33,7 @@ public final class Slopium {
         NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) -> {
             dev.slopium.benchmark.PerformanceAnalysis.cancel("logout");
             dev.slopium.framegen.FrameGeneration.release();
+            dev.slopium.visibility.TickIndex.clear();
             GeometryStream.release();
             dev.slopium.visibility.GpuSections.release();
             dev.slopium.visibility.PackedMeshCache.INSTANCE.clear();
@@ -48,24 +51,14 @@ public final class Slopium {
             dev.slopium.benchmark.PerformanceAnalysis.tick();
             frame++;
             Minecraft client = Minecraft.getInstance();
-            migrateShadowOption(client);
             boolean hasLevel = client.level != null;
             boolean recordFrames = SlopiumConfig.get().diagnostics && hasLevel
                 && client.screen == null && !client.isPaused();
             SlopiumStats.FRAME_TIMES.frameStart(recordFrames ? System.nanoTime() : 0, recordFrames);
-            if (hadLevel && !hasLevel && loaded("sodiumdynamiclights")) SodiumLightBridge.clear();
+            if (hadLevel && !hasLevel && supports(Module.LIGHTS)) SodiumLightBridge.clear();
             if(hadLevel && !hasLevel) dev.slopium.visibility.VisibilityPool.clear();
             hadLevel = hasLevel;
         });
-    }
-
-    /** Read old alpha/beta configs without maintaining a second shadow toggle. */
-    public static void migrateShadowOption(Minecraft client){
-        var c=SlopiumConfig.get();
-        if(c.disableEntityShadows&&client.options!=null){
-            if(c.enabled){client.options.entityShadows().set(false);client.options.save();}
-            c.disableEntityShadows=false;c.save();
-        }
     }
 
     public static long configRevision() { return configRevision; }
@@ -78,7 +71,7 @@ public final class Slopium {
 
     public static void applyOptions() {
         if(dev.slopium.benchmark.PerformanceAnalysis.running()){dev.slopium.benchmark.PerformanceAnalysis.cancel("video settings changed");return;}
-        SlopiumConfig.get().minimumSections=dev.slopium.visibility.SectionVisibility.minimum();
+        SlopiumConfig.get().settingsRevision = SlopiumConfig.REVISION;
         SlopiumConfig.get().save();
         refreshOptions();
     }
@@ -95,14 +88,19 @@ public final class Slopium {
             dev.slopium.visibility.GpuGlassDepth.release();
         dev.slopium.visibility.WallOcclusion.invalidate();
         SlopiumStats.FRAME_TIMES.reset();
-        if (loaded("sodiumdynamiclights")) SodiumLightBridge.clear();
+        if (supports(Module.LIGHTS)) SodiumLightBridge.clear();
         // Cached chunk light must be rebuilt when a source group is disabled/re-enabled.
         Minecraft client = Minecraft.getInstance();
         boolean limited = SlopiumConfig.get().enabled && SlopiumConfig.get().limitMeshWorkers;
         boolean resetWorkers = meshLimit != limited;
         meshLimit = limited;
-        if (client.level != null && (resetWorkers || terrain && (loaded("sodiumdynamiclights")
+        if (client.level != null && (resetWorkers || terrain && (supports(Module.LIGHTS)
                 || dev.slopium.terrain.TerrainBackend.preferenceChanged()))) client.levelRenderer.allChanged();
+    }
+
+    public static boolean supports(Module module) {
+        return ModList.get().getModContainerById(module.id)
+            .map(mod -> module.accepts(mod.getModInfo().getVersion().toString())).orElse(false);
     }
 
     public static boolean loaded(String id) { return ModList.get().isLoaded(id); }
@@ -110,23 +108,32 @@ public final class Slopium {
     // Loaded lazily after mod discovery, then reused in hot paths.
     private static final class Integrations {
         static final boolean CREATE = loaded("create");
-        static final boolean CREATE_TICKS = loaded("create") && loaded("entityculling");
         static final boolean SABLE = loaded("sable");
     }
-    public static boolean createTickIntegrationAvailable() { return Integrations.CREATE_TICKS; }
+    private static final class EntityTicks {
+        static final boolean PRESENT = Integrations.CREATE && loaded("entityculling");
+    }
+    public static boolean createTickIntegrationAvailable() {
+        return EntityTicks.PRESENT && dev.slopium.compat.EntityVisibility.available();
+    }
+
+    public static String modules() {
+        String ec = EntityTicks.PRESENT ? dev.slopium.compat.EntityVisibility.api() : "off";
+        String sable = !sableAvailable() ? "off" : supports(Module.SABLE_COLUMNS) ? "columns" : "per-block";
+        return "Create=" + createAvailable() + " | Flywheel=" + loaded("flywheel") + " | EC=" + ec
+            + " | DH=" + dev.slopium.visibility.DistantWall.backend() + " | Sable=" + sable
+            + " | lights=" + supports(Module.LIGHTS) + " | Xaero=" + supports(Module.WORLD_MAP);
+    }
     public static boolean createAvailable() { return Integrations.CREATE; }
     public static boolean sableAvailable() { return Integrations.SABLE; }
 
     private static void registerCommands(RegisterClientCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("slopium")
-            .then(Commands.literal("factory")
-                .then(Commands.literal("apply").executes(context -> factoryProfile(false,false)))
-                .then(Commands.literal("city").executes(context -> factoryProfile(false,true)))
-                .then(Commands.literal("restore").executes(context -> factoryProfile(true,false))))
             .then(Commands.literal("analyze").executes(context -> {
                 Minecraft.getInstance().tell(() -> Minecraft.getInstance().setScreen(new dev.slopium.benchmark.AnalysisScreen(null))); return Command.SINGLE_SUCCESS;
             }).then(Commands.literal("stop").executes(context -> {dev.slopium.benchmark.PerformanceAnalysis.cancel("stopped by command");return Command.SINGLE_SUCCESS;})))
             .then(Commands.literal("status").executes(context -> {
+                context.getSource().sendSuccess(()->Component.literal(modules()),false);
                 context.getSource().sendSuccess(()->Component.literal("Terrain | "+dev.slopium.terrain.TerrainBackend.status()),false);
                 context.getSource().sendSuccess(()->Component.literal(dev.slopium.visibility.SectionVisibility.status()),false);
                 context.getSource().sendSuccess(() -> Component.literal(
@@ -228,31 +235,5 @@ public final class Slopium {
                 context.getSource().sendSuccess(() -> Component.literal("Slopium: counters reset"), false);
                 return Command.SINGLE_SUCCESS;
             })));
-    }
-
-    private static int factoryProfile(boolean restore, boolean city) {
-        var player = Minecraft.getInstance().player;
-        if (player == null) return 0;
-        if (dev.slopium.benchmark.PerformanceAnalysis.running()) {
-            player.displayClientMessage(Component.translatable("slopium.factory.busy"),false);
-            return 0;
-        }
-        var c = SlopiumConfig.get();
-        try {
-            var gson = new com.google.gson.Gson();
-            var next = restore ? c.beforeFactory() : gson.fromJson(gson.toJsonTree(c),SlopiumConfig.class);
-            if (!restore) {
-                c.saveBeforeFactory();
-                if (city) next.applyCityProfile(); else next.applyFactoryProfile();
-            }
-            next.saveChecked();
-            dev.slopium.benchmark.PerformanceAnalysis.restore(gson.toJsonTree(next).getAsJsonObject());
-            refreshOptions();
-            player.displayClientMessage(Component.translatable(restore ? "slopium.factory.restored" : city ? "slopium.factory.city" : "slopium.factory.applied"),false);
-            return Command.SINGLE_SUCCESS;
-        } catch (java.io.IOException | com.google.gson.JsonParseException ex) {
-            player.displayClientMessage(Component.translatable("slopium.factory.error",ex.getMessage()),false);
-            return 0;
-        }
     }
 }

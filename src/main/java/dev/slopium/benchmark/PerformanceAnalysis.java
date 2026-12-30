@@ -95,7 +95,7 @@ public final class PerformanceAnalysis {
         var before=snapshot();if(before.equals(settings))return;
         var changes=AnalysisChanges.between(before,settings);restore(settings);
         if(changes.terrain() && Minecraft.getInstance().level!=null &&
-            (Slopium.loaded("sodiumdynamiclights") || dev.slopium.terrain.TerrainBackend.preferenceChanged()))terrainReloads++;
+            (Slopium.supports(dev.slopium.compat.IntegrationPolicy.Module.LIGHTS) || dev.slopium.terrain.TerrainBackend.preferenceChanged()))terrainReloads++;
         Slopium.refreshOptions(changes.terrain(),changes.frameGeneration(),changes.blockFilter());
     }
     private void resetStage(){

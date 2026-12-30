@@ -13,6 +13,12 @@ import java.nio.file.StandardCopyOption;
 public final class SlopiumConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static volatile SlopiumConfig instance;
+    static final int REVISION = 37;
+    public int settingsRevision;
+    static final int ANIMATION_US = 250;
+    public volatile boolean distantGeometry = true;
+    public boolean groupBounds;
+    public boolean linearTicks;
     public volatile boolean enabled = true;
     public volatile boolean nvidiumTerrain = true;
     public volatile dev.slopium.framegen.FrameGenerationMode frameGenerationMode = dev.slopium.framegen.FrameGenerationMode.OFF;
@@ -66,10 +72,6 @@ public final class SlopiumConfig {
     public int blockEntityRenderDistance = 64;
     public volatile boolean budgetXaeroWriter;
     public volatile boolean pauseXaeroBenchmark = false;
-    public volatile boolean disableEntityShadows = false;
-    public volatile boolean throttleFlywheelDistance = false;
-    public volatile int flywheelFullRateDistance = 32;
-    public volatile int flywheelFrameInterval = 3;
     public volatile boolean itemImpostors = false;
     public int itemImpostorDistance = 24;
     public volatile boolean throttleCreateVisuals = false;
@@ -81,6 +83,7 @@ public final class SlopiumConfig {
     public volatile int particlesPerTick = 128;
     public volatile boolean disableTextureInterpolation = false;
 
+    public volatile boolean cacheParticleSpace = true;
     public volatile boolean cacheParticleLight = false;
     public volatile boolean cullDistantBlockSounds = false;
     public volatile boolean particleRange = false;
@@ -163,21 +166,21 @@ public final class SlopiumConfig {
         cullDistantBlockSounds = true;
     }
 
-    /** A second application never overwrites the user's pre-factory settings. */
-    public void saveBeforeFactory() throws IOException {
-        var backup = path().resolveSibling("slopium.before-factory.json");
-        if (!Files.exists(backup)) {
-            Files.createDirectories(backup.getParent());
-            Files.writeString(backup, GSON.toJson(this), java.nio.file.StandardOpenOption.CREATE_NEW);
-        }
-    }
-
-    public SlopiumConfig beforeFactory() throws IOException {
-        var backup = path().resolveSibling("slopium.before-factory.json");
-        var previous = GSON.fromJson(Files.readString(backup), SlopiumConfig.class);
-        if (previous == null) throw new IOException("Empty factory backup");
-        previous.validate();
-        return previous;
+    /** Initial bindings and Sodium's Reset use the same values. */
+    static SlopiumConfig defaults() {
+        var next = new SlopiumConfig();
+        next.applyCityProfile();
+        next.cameraCulling = next.occludeCreateRendering = next.occludeFlywheel = true;
+        next.occludeCreateAnimations = next.animationAnyBlock = true;
+        next.createRenderAnyBlock = next.flywheelAnyBlock = true;
+        next.occludeParticles = next.cacheParticleLight = next.particleBudget = true;
+        next.particlesPerTick = 48;
+        next.createVisualInterval = 10;
+        next.createVisualBudgetUs = ANIMATION_US;
+        next.linearTicks = next.tickerBank = next.groupBounds = true;
+        next.diagnostics = true;
+        next.settingsRevision = REVISION;
+        return next;
     }
 
     public static SlopiumConfig get() {
@@ -189,19 +192,54 @@ public final class SlopiumConfig {
         return instance;
     }
 
-    private static Path path() { return FMLPaths.CONFIGDIR.get().resolve("slopium.json"); }
+    static Path path() { return FMLPaths.CONFIGDIR.get().resolve("slopium.json"); }
 
     private static SlopiumConfig load() {
-        Path file = path();
-        if (Files.isRegularFile(file)) {
+        return load(path());
+    }
+
+    static Path betaBackup(Path file) {
+        return file.resolveSibling("slopium.before-beta-" + REVISION + ".json");
+    }
+
+    static SlopiumConfig load(Path file) {
+        boolean existing = Files.isRegularFile(file);
+        SlopiumConfig current = defaults();
+        int oldRevision = 0;
+        if (existing) {
             try (var reader = Files.newBufferedReader(file)) {
-                SlopiumConfig value = GSON.fromJson(reader, SlopiumConfig.class);
-                if (value != null) { value.validate(); return value; }
+                var json = com.google.gson.JsonParser.parseReader(reader).getAsJsonObject();
+                current = GSON.fromJson(json, SlopiumConfig.class);
+                oldRevision = json.has("presetRevision") ? json.get("presetRevision").getAsInt() : 0;
+                // Read the obsolete duplicate controls once, never save them or change vanilla options.
+                if (json.has("throttleFlywheelDistance") && json.get("throttleFlywheelDistance").getAsBoolean()) {
+                    int radius=json.has("flywheelFullRateDistance") ? json.get("flywheelFullRateDistance").getAsInt() : 32;
+                    int interval=json.has("flywheelFrameInterval") ? json.get("flywheelFrameInterval").getAsInt() : 3;
+                    current.createVisualDistance=current.throttleCreateVisuals ? Math.min(current.createVisualDistance,radius) : radius;
+                    current.createVisualInterval=current.throttleCreateVisuals ? Math.max(current.createVisualInterval,interval) : interval;
+                    current.throttleCreateVisuals=true;
+                }
+                current.validate();
             } catch (Exception e) {
-                LogUtils.getLogger().error("Slopium cannot read {}; using defaults", file, e);
+                LogUtils.getLogger().error("Slopium cannot read {}; leaving file intact", file, e);
+                return new SlopiumConfig();
             }
+            if (current.settingsRevision >= REVISION || !current.enabled) return current;
         }
-        return new SlopiumConfig();
+        try {
+            if (existing) Files.copy(file, betaBackup(file));
+            var next = GSON.fromJson(GSON.toJson(current), SlopiumConfig.class);
+            // Change only the previous trial value. Preserve manually set
+            // distances, filters, particle limits, disabled modes and FG.
+            if (oldRevision == 36 && next.throttleCreateVisuals && next.createVisualBudgetUs == 100)
+                next.createVisualBudgetUs = ANIMATION_US;
+            next.settingsRevision = REVISION;
+            next.saveChecked(file);
+            return next;
+        } catch (IOException ex) {
+            LogUtils.getLogger().warn("Slopium retained settings because migration failed", ex);
+            return current;
+        }
     }
 
     public void save() {
@@ -213,8 +251,12 @@ public final class SlopiumConfig {
     }
 
     void saveChecked() throws IOException {
+        saveChecked(path());
+    }
+
+    private void saveChecked(Path target) throws IOException {
         validate();
-        Path target = path(), temporary = target.resolveSibling("slopium.json.tmp");
+        Path temporary = target.resolveSibling("slopium.json.tmp");
         Files.createDirectories(target.getParent());
         Files.writeString(temporary, GSON.toJson(this));
         try {
@@ -225,12 +267,18 @@ public final class SlopiumConfig {
     }
 
     private void validate() {
+        // Old JSON could have several competing tick modes. Keep the
+        // effective priority of CreateTickControl and expose one choice.
+        // Full tick freeze and pausing Xaero measurements are analyzer-only.
+        freezeCreateClientTicks = pauseXaeroBenchmark = false;
+        if (occludeCreateTicks) distanceCreateTicks = false;
+        if (occludeCreateTicks || distanceCreateTicks) throttleHiddenCreate = false;
+        if (!occludeCreateTicks) tickAnyBlock = false;
+        if (tickerBank) batchCreateTicks = true;
+        if (!gpuGlassCulling) visibleSections = false;
+        if (hideFactoryConnections) factoryConnectionRange = false;
+        if (disableBlockEntityRendering) limitBlockEntityRendering = false;
         minimumSections=Math.max(0,minimumSections);
-        if(throttleFlywheelDistance){
-            createVisualDistance=throttleCreateVisuals?Math.min(createVisualDistance,flywheelFullRateDistance):flywheelFullRateDistance;
-            createVisualInterval=throttleCreateVisuals?Math.max(createVisualInterval,flywheelFrameInterval):flywheelFrameInterval;
-            throttleCreateVisuals=true;throttleFlywheelDistance=false;
-        }
         if(processedBlockMode==null)processedBlockMode=dev.slopium.visibility.BlockSelectionMode.ALL;
         if(processedBlockIds==null)processedBlockIds=new java.util.ArrayList<>();
         processedBlockIds.removeIf(java.util.Objects::isNull);
@@ -254,8 +302,6 @@ public final class SlopiumConfig {
         createVisualBudgetUs = Math.clamp(createVisualBudgetUs,0,5000);
         createVisualInterval = Math.clamp(createVisualInterval, 2, 10);
         particlesPerTick = Math.clamp(particlesPerTick, 0, 1024);
-        flywheelFullRateDistance = Math.clamp(flywheelFullRateDistance, 0, 512);
-        flywheelFrameInterval = Math.clamp(flywheelFrameInterval, 2, 8);
         itemLodDistance = Math.clamp(itemLodDistance, 0, 512);
         itemRenderDistance = Math.clamp(itemRenderDistance, 0, 512);
         blockEntityRenderDistance = Math.clamp(blockEntityRenderDistance, 0, 512);

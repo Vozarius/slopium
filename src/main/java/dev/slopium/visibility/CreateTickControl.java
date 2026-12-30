@@ -3,8 +3,7 @@ package dev.slopium.visibility;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import dev.slopium.client.SlopiumConfig;
 import dev.slopium.client.SlopiumStats;
-import dev.tr7zw.entityculling.versionless.access.Cullable;
-import dev.tr7zw.entityculling.EntityCullingModBase;
+import dev.slopium.compat.EntityVisibility;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -14,7 +13,7 @@ public final class CreateTickControl {
     /** Evaluated once per ticker binding, never for each tick. */
     public static boolean isCandidate(BlockEntity be) {
         return be instanceof SmartBlockEntity
-            && be instanceof CreateState && be instanceof TrackedBlockEntity && be instanceof Cullable;
+            && be instanceof CreateState && be instanceof TrackedBlockEntity;
     }
 
     /** Caller has already cached isCandidate for this final block-entity reference. */
@@ -25,7 +24,6 @@ public final class CreateTickControl {
         var client = Minecraft.getInstance();
         var smart = (SmartBlockEntity) be;
         var tracked = (TrackedBlockEntity) be;
-        var cullable = (Cullable) be;
         if (config.diagnostics) SlopiumStats.eligibleTicksChecked++;
         if (level != client.level || client.player == null || client.isPaused()
                 || smart.isVirtual() || CreateDistanceControl.cargo(be) || !((CreateState) be).slopium$initialized()) {
@@ -33,10 +31,7 @@ public final class CreateTickControl {
             if (config.diagnostics) SlopiumStats.tickNotReady++;
             return false;
         }
-        var culling = EntityCullingModBase.instance;
-        if (!EntityCullingModBase.enabled || culling == null || culling.config.skipBlockEntityCulling
-                || cullable.isForcedVisible() || !cullable.isCulled()
-                || culling.blockEntityWhitelist.contains(be.getType()) || culling.isDynamicWhitelisted(be)) {
+        if (!EntityVisibility.hidden(be, be.getType())) {
             tracked.slopium$resetHiddenState();
             if (config.diagnostics) SlopiumStats.tickVisibleOrExcluded++;
             return false;

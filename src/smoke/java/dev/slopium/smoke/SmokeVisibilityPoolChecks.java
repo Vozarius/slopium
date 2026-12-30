@@ -14,6 +14,20 @@ final class SmokeVisibilityPoolChecks {
         VisibilityPool.clear();level.loaded=true;
         var eye=new Vec3(3.75,.5,.5);var target=new BlockPos(5,0,0);
         level.wall=Blocks.STONE.defaultBlockState();WallOcclusion.invalidate();
+        // Same spatial bucket (8245), opposite sides of the test wall.
+        Vec3 front=new Vec3(2.28,.28,3.4), back=new Vec3(5.03,.15,.53);
+        VisibilityPool.read(front,eye,false,false);
+        VisibilityPool.read(back,eye,false,false);
+        pump(frame,eye);
+        if(VisibilityPool.size()!=2 || !Boolean.FALSE.equals(VisibilityPool.read(front,eye,false,false))
+                || !Boolean.TRUE.equals(VisibilityPool.read(back,eye,false,false)))
+            throw new AssertionError("Visibility hash collision shared an answer");
+        frame.setLong(null,frame.getLong(null)+121);
+        VisibilityPool.read(front,eye,false,false);
+        pump(frame,eye);
+        if(VisibilityPool.size()!=1 || !Boolean.FALSE.equals(VisibilityPool.read(front,eye,false,false)))
+            throw new AssertionError("Visibility chain lost survivor on sweep");
+        VisibilityPool.clear();
         long rays=SlopiumStats.visibilityRays;
         if(CreateOcclusion.decision(target,eye,false,true)!=null||CreateOcclusion.decision(target,eye,true,true)!=null)
             throw new AssertionError("Unsampled object has a result");

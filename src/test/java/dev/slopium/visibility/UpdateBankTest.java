@@ -7,6 +7,44 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class UpdateBankTest {
+    private static final class Ticker implements net.minecraft.world.level.block.entity.TickingBlockEntity {
+        public void tick() { throw new AssertionError("Unexpected call"); }
+        public boolean isRemoved() { return false; }
+        public net.minecraft.core.BlockPos getPos() { return net.minecraft.core.BlockPos.ZERO; }
+        public String getType() { return "test"; }
+    }
+
+    @Test void indexOnlyBindsCurrentWrapperAndCancellationCannotCrossSlots() {
+        var gate = new TickGate();
+        var old = new Ticker();
+        var replacement = new Ticker();
+        try {
+            var index = TickIndex.begin(2);
+            gate.schedule(12,10,0,1,this);
+            assertFalse(index.asleep(old));
+            TickIndex.remember(replacement,gate,null,null);
+            assertEquals(-1,gate.slot);
+            TickIndex.remember(old,gate,null,null);
+            assertEquals(0,gate.slot);
+            assertTrue(index.matches(0,old));
+            TickIndex.finish();
+            index = TickIndex.begin(1);
+            assertFalse(index.asleep(replacement));
+            var other = new TickGate();
+            other.schedule(13,10,0,1,this);
+            TickIndex.remember(replacement,other,null,null);
+            gate.cancelAppointment();
+            assertEquals(0,other.slot);
+            assertTrue(index.matches(0,replacement));
+            other.wake(14,2);
+            assertEquals(-1,other.slot);
+            assertFalse(index.matches(0,replacement));
+            TickIndex.finish();
+            TickIndex.begin(0);
+            TickIndex.finish();
+        } finally { TickIndex.clear(); }
+    }
+
     @Test void cursorForwardsVanillaRemovalInOrder() {
         var list=new ArrayList<>(List.of(0,1,2,3,4,5,6));
         var it=new TickCursor<>(list.iterator(),i->i%2==0);

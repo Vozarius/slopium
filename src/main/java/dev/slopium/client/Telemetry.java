@@ -64,6 +64,28 @@ public final class Telemetry {
         if(start) s.writerStart=System.nanoTime();
         else if(s.writerStart!=0){s.writerNs+=System.nanoTime()-s.writerStart;s.writerStart=0;}
     }
+    private long dhStart, dhNs, debugStart, debugNs;
+    private long mapDrainNs;
+    private int mapDrains;
+    public static void mapDrain(long start) {
+        var s = active;
+        if (start != 0 && s != null && s.client == Thread.currentThread()) {
+            s.mapDrainNs += System.nanoTime() - start;
+            s.mapDrains++;
+        }
+    }
+    public static void drawCpu(boolean dh, boolean begin) {
+        var s = active;
+        if (s == null || s.client != Thread.currentThread() || s.pre == 0) return;
+        long now = System.nanoTime();
+        if (dh) {
+            if (begin) s.dhStart = now;
+            else if (s.dhStart != 0) { s.dhNs += now - s.dhStart; s.dhStart = 0; }
+        } else {
+            if (begin) s.debugStart = now;
+            else if (s.debugStart != 0) { s.debugNs += now - s.debugStart; s.debugStart = 0; }
+        }
+    }
     private long lightStart, lightNs;
     public static void lightUpdate(boolean begin) {
         var s = active;
@@ -192,6 +214,13 @@ public final class Telemetry {
                 active=s;
                 worker.start();
                 tell("Телеметрия включена на срок до 15 минут. /slopium telemetry stop");
+                var config = SlopiumConfig.get();
+                boolean distance = config.enabled && config.distanceCreateTicks && !config.freezeCreateClientTicks
+                        && !config.occludeCreateTicks;
+                mc.player.displayClientMessage(net.minecraft.network.chat.Component.translatable("slopium.telemetry.record",
+                    config.enabled && config.throttleCreateVisuals && !config.freezeCreateAnimations && Slopium.loaded("flywheel") ? config.createVisualBudgetUs : 0,
+                    net.minecraft.network.chat.Component.translatable(distance && config.tickerBank && Slopium.createAvailable()
+                            ? "options.on" : "options.off"), config.frameGenerationMode.name()), false);
                 return 1;
             } catch(Exception ex) {
                 LogUtils.getLogger().error("Telemetry start failed",ex);
@@ -204,6 +233,18 @@ public final class Telemetry {
         else if(action.equals("mark")){s.row("mark\t"+s.us());tell("Метка добавлена");}
         else tell("Запись идёт "+s.us()/1000000+" с. Кадров "+s.frame+", пропущено строк "+s.lost);
         return 1;
+    }
+
+    /** Optional types must not be resolved on clients without Distant Horizons. */
+    private static final class DistantSettings {
+        static Map<String,Object> snapshot() {
+            return Map.of(
+                "radiusChunks",com.seibel.distanthorizons.core.config.Config.Client.Advanced.Graphics.Quality.lodChunkRenderDistanceRadius.get(),
+                "horizontal",com.seibel.distanthorizons.core.config.Config.Client.Advanced.Graphics.Quality.horizontalQuality.get().name(),
+                "vertical",com.seibel.distanthorizons.core.config.Config.Client.Advanced.Graphics.Quality.verticalQuality.get().name(),
+                "caveCulling",com.seibel.distanthorizons.core.config.Config.Client.Advanced.Graphics.Culling.enableCaveCulling.get(),
+                "compatibleShader",dev.slopium.visibility.DistantWall.safeShaders());
+        }
     }
 
     private Telemetry(Minecraft mc) throws IOException {
@@ -219,10 +260,19 @@ public final class Telemetry {
         var mods=new TreeMap<String,String>();
         for(var mod:ModList.get().getMods())mods.put(mod.getModId(),mod.getVersion().toString());
         info.put("mods",mods);
+        info.put("integrations",Slopium.modules());
+        if (dev.slopium.visibility.DistantWall.supported()) {
+            try {
+                info.put("distantHorizons", DistantSettings.snapshot());
+            } catch (RuntimeException | LinkageError unavailable) {
+                info.put("distantHorizons","unavailable");
+            }
+        }
         info.put("settings",JSON.toJsonTree(SlopiumConfig.get()));
         info.put("schema",List.of(
             "frame: endUs id intervalUs renderUs tickUs ticks menu paused focused yaw pitch sourceFps outputFps generatedTotal stage=deltaUs...",
-            "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs lightTextureUs cumulativeFarLists cumulativeFarEntries",
+            "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs lightTextureUs cumulativeFarLists cumulativeFarEntries cumulativePlaneHits cumulativeFilterUs dhCpuUs debugOverlayCpuUs xaeroFinishUs xaeroFinishCount",
+            "distant: frameId cumulativeQuads cumulativeOmitted cumulativeBuffers cumulativeRejected cumulativeCompactTicks cumulativeParticleQueries cumulativeParticleHits cumulativeParticleEmpty cumulativeDhWallSkips",
             "bank: frameId cumulativeParkedTicks cumulativeProtectedBeltTicks granted limited overdue synchronousUs",
             "work: frameId xaeroProcessUs cumulativeFlywheelCullUs cumulativeCellTests cumulativeObjectTestsAvoided cumulativeObjectTests (counters require diagnostics)",
             "screen: frameId screenClass (no text or title)",
@@ -327,6 +377,9 @@ public final class Telemetry {
     }
 
     private long revision=-1;
+    private boolean reportedDistant,reportedParticleSpace;
+    private int reportedBudget;
+    private boolean reportedBank, reportedLinear, reportedBounds;
     private void end() {
         long now=System.nanoTime();
         heartbeat=now;
@@ -353,13 +406,22 @@ public final class Telemetry {
         if(Slopium.createAvailable()) row("bank\t"+frame+"\t"+dev.slopium.visibility.CreateDistanceControl.bankSkipped
             +"\t"+dev.slopium.visibility.CreateDistanceControl.cargoTicks+"\t"
             +dev.slopium.visibility.VisualBudget.report(Slopium.frame()));
+        row("distant\t"+frame+"\t"+dev.slopium.visibility.DistantMesh.submitted+"\t"+dev.slopium.visibility.DistantMesh.omitted
+            +"\t"+dev.slopium.visibility.DistantMesh.buffers+"\t"+dev.slopium.visibility.DistantMesh.discardedBuffers
+            +"\t"+(Slopium.createAvailable()?dev.slopium.visibility.CreateDistanceControl.compactSkipped:0)
+            +"\t"+dev.slopium.visibility.ParticleSpace.queries+"\t"+dev.slopium.visibility.ParticleSpace.hits+"\t"+dev.slopium.visibility.ParticleSpace.empty
+            +"\t"+dev.slopium.visibility.DistantWall.skipped);
         row("work\t"+frame+"\t"+mapNs/1000+"\t"+SlopiumStats.flywheelCullNanos/1000+"\t"
             +SlopiumStats.cellTests+"\t"+SlopiumStats.cellSkips+"\t"+SlopiumStats.cameraChecks);
         row("cost\t"+frame+"\t"+entityNs/1000+"\t"+blockNs/1000+"\t"+particleNs/1000+"\t"
             +writerNs/1000+"\t"+budgetCalls+"\t"+SlopiumStats.distanceCreateTicksSkipped+"\t"
             +dev.slopium.visibility.GpuSections.passes+"\t"+dev.slopium.visibility.GpuSections.submitNanos/1000+"\t"+lightNs/1000
-            +"\t"+dev.slopium.visibility.SectionDrawBudget.sections+"\t"+dev.slopium.visibility.SectionDrawBudget.entries);
+            +"\t"+dev.slopium.visibility.SectionDrawBudget.sections+"\t"+dev.slopium.visibility.SectionDrawBudget.entries+"\t"
+            +dev.slopium.visibility.SectionDrawBudget.planeHits+"\t"+dev.slopium.visibility.SectionDrawBudget.filterNanos/1000
+            +"\t"+dhNs/1000+"\t"+debugNs/1000+"\t"+mapDrainNs/1000+"\t"+mapDrains);
+        dhStart=dhNs=debugStart=debugNs=0;
         lightNs=0;
+        mapDrainNs=0; mapDrains=0;
         mapNs=entityNs=blockNs=particleNs=writerNs=0;
         budgetCalls=0;
         if (paths + rejectedPaths > 0) row("paths\t"+frame+"\t"+paths+"\t"+rejectedPaths+"\t"+pathNanos/1000);
@@ -384,9 +446,20 @@ public final class Telemetry {
         paths = rejectedPaths = 0;
         pathStart = pathNanos = 0;
         previous=now;pre=0;tickCost=0;ticks=0;
-        if(revision!=Slopium.configRevision()) {
-            revision=Slopium.configRevision();
-            row("settings\t"+us()+"\t"+JSON.toJson(SlopiumConfig.get()));
+        // Benchmark windows change live fields without saving or rebuilding the world.
+        var settings = SlopiumConfig.get();
+        if (revision != Slopium.configRevision() || reportedBudget != settings.createVisualBudgetUs
+                || reportedBank != settings.tickerBank || reportedLinear != settings.linearTicks
+                || reportedBounds != settings.groupBounds || reportedDistant!=settings.distantGeometry
+                || reportedParticleSpace!=settings.cacheParticleSpace) {
+            reportedParticleSpace=settings.cacheParticleSpace;
+            reportedDistant=settings.distantGeometry;
+            revision = Slopium.configRevision();
+            reportedBudget = settings.createVisualBudgetUs;
+            reportedBank = settings.tickerBank;
+            reportedLinear = settings.linearTicks;
+            reportedBounds = settings.groupBounds;
+            row("settings\t"+us()+"\t"+JSON.toJson(settings));
         }
         if(lastSample==0 || now-lastSample>=1000000000L) {
             var o=mc.options;

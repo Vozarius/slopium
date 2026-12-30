@@ -22,9 +22,13 @@ public abstract class ParticleBudgetMixin {
     private void slopium$nextBudget(CallbackInfo ci) {
         dev.slopium.client.Telemetry.tickPhase(3);
         slopium$emissions.nextTick();
+        dev.slopium.visibility.ParticleSpace.begin();
     }
     @Inject(method = "tick", at = @At("RETURN"))
-    private void slopium$endParticles(CallbackInfo ci) { dev.slopium.client.Telemetry.tickPhase(4); }
+    private void slopium$endParticles(CallbackInfo ci) {
+        dev.slopium.visibility.ParticleSpace.end();
+        dev.slopium.client.Telemetry.tickPhase(4);
+    }
     @Inject(method = "clearParticles", at = @At("HEAD"))
     private void slopium$resetBudget(CallbackInfo ci) { slopium$emissions.reset(); }
     // Let NeoForge's addDestroyEffects run. Once the standard admission budget is

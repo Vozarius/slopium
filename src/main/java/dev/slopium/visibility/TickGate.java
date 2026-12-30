@@ -7,10 +7,16 @@ public final class TickGate {
 
     long scheduled=Long.MIN_VALUE, due, revision;
     int period;
+    int slot = -1;
     Object state;
 
-    public void cancelAppointment() { scheduled=Long.MIN_VALUE; state=null; }
+    public void cancelAppointment() {
+        if (slot >= 0) TickIndex.cancel(this);
+        scheduled=Long.MIN_VALUE;
+        state=null;
+    }
     void schedule(long tick,int interval,int phase,long selection,Object blockState) {
+        if (slot >= 0) TickIndex.cancel(this);
         scheduled=tick;
         period=interval;
         due=tick+interval-Math.floorMod(tick+phase,interval);
