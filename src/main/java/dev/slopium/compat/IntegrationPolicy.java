@@ -4,12 +4,12 @@ package dev.slopium.compat;
 public final class IntegrationPolicy {
     private IntegrationPolicy() {}
 
-    public enum Terrain { OFF, WALL, WALL_AND_MESH }
+    public enum Terrain { OFF, WALL_AND_RECORDS, WALL_AND_MESH }
 
     public static Terrain terrain(String version) {
         if ("3.3.3".equals(version)) return Terrain.WALL_AND_MESH;
         // 3.5 uses indexed texture records, not the 16-byte vertex layout.
-        if ("3.5.0".equals(version)) return Terrain.WALL;
+        if ("3.5.0".equals(version)) return Terrain.WALL_AND_RECORDS;
         return Terrain.OFF;
     }
 

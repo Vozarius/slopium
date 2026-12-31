@@ -245,7 +245,6 @@ public final class SlopiumOptions implements ConfigEntryPoint {
         if(key.equals("frame_generation_cell")||key.equals("frame_generation_search")||key.equals("frame_generation_rejection")||key.equals("frame_generation_refinement")||key.equals("frame_generation_protect"))result.add(id("frame_generation_multiplier"));
         if(key.startsWith("frame_generation_")&&!key.equals("frame_generation_mode")&&!key.equals("frame_generation_amortize")&&!key.equals("frame_generation_parallel"))result.add(id("frame_generation_amortize"));
         String parent = PARENTS.get(key), override = override(key);
-        if (key.equals("distant_geometry")) result.add(id("camera_culling"));
         if (parent != null) result.add(id(parent));
         if (override != null) result.add(id(override));
         if (key.equals("create_visibility") || key.startsWith("factory_") || key.equals("panel_lod") || key.equals("group_bounds") || key.equals("be_render_distance")) result.add(id("block_models"));
@@ -286,8 +285,6 @@ public final class SlopiumOptions implements ConfigEntryPoint {
             return fg==FrameGenerationMode.FSR&&(state.readBooleanOption(id("frame_generation_low_latency"))||amortize||state.readIntOption(id("frame_generation_multiplier"))>2);
         }
         String parent = PARENTS.get(key), override = override(key);
-        if (key.equals("distant_geometry") && dev.slopium.visibility.DistantWall.backend()
-                == dev.slopium.compat.IntegrationPolicy.Terrain.WALL) return state.readBooleanOption(id("camera_culling"));
         if (parent != null && !state.readBooleanOption(id(parent))) return false;
         if (override != null && state.readEnumOption(id(override), Visibility.class) == Visibility.ALL) return false;
         if ((key.equals("create_visibility") || key.startsWith("factory_")) && state.readEnumOption(id("block_models"), BlockModels.class) == BlockModels.HIDE) return false;

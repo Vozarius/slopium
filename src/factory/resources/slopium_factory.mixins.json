@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "dev.slopium.factory.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["DrawTimerMixin", "UploadTimerMixin", "VistaDevMixin"],
+  "client": ["DrawTimerMixin", "UploadTimerMixin", "VistaDevMixin", "CityGpuMixin"],
   "injectors": { "defaultRequire": 1 }
 }

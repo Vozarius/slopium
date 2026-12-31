@@ -6,4 +6,4 @@ out/
 *.log
 /logs/*.log.gz
 analysis/__pycache__/
-
+reference/

@@ -36,11 +36,11 @@ final class SmokeOptionsChecks {
         } catch(ReflectiveOperationException e) { throw new AssertionError(e); }
         for(String key:List.of("create_visual_budget","create_tick_bank","panel_lod","particles_per_tick","particle_space","distant_geometry","indexed_lighting","budget_xaero_writer"))
             if(!ids.contains(key) || !option(key).isEnabled()) throw new AssertionError("Missing default control "+key);
-        if (dev.slopium.visibility.DistantWall.backend() == dev.slopium.compat.IntegrationPolicy.Terrain.WALL) {
+        if (dev.slopium.visibility.DistantWall.backend() == dev.slopium.compat.IntegrationPolicy.Terrain.WALL_AND_RECORDS) {
             value("camera_culling", false);
-            if (option("distant_geometry").isEnabled()) throw new AssertionError("Wall option without camera");
+            if (!option("distant_geometry").isEnabled()) throw new AssertionError("DH records depend on camera culling");
             value("camera_culling", true);
-            if (!option("distant_geometry").isEnabled()) throw new AssertionError("Wall option not restored");
+            if (!option("distant_geometry").isEnabled()) throw new AssertionError("DH control disabled");
         }
         com.mojang.logging.LogUtils.getLogger().info("SLOPIUM_SMOKE: Iris compatible controls passed ({} controls)",ids.size());
     }

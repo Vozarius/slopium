@@ -1,5 +1,5 @@
 {
-  "slopium.version": "Beta 38",
+  "slopium.version": "Beta 39",
   "slopium.distant_block_sounds": "Skip distant block sounds",
   "slopium.near_cracks": "Nearby breaking overlays",
   "slopium.limit_mesh_workers": "Limit background mesh workers",
@@ -259,6 +259,6 @@
   "slopium.spatial_culling": "Group Create visibility tests",
   "slopium.spatial_culling.tooltip": "Tests cells of mechanisms before checking individual objects outside the camera. Can cost more if most are in view.",
   "slopium.distant_geometry": "DH geometry culling",
-  "slopium.distant_geometry.tooltip": "With camera culling on, skip terrain behind a wall filling the view. DH 3.5.0 supports this wall test only. DH 3.3.3 also filters OpenGL faces after joining a world. Requires shaders off.",
+  "slopium.distant_geometry.tooltip": "Skips invisible groups of faces in DH 3.3.3 and 3.5.0 with OpenGL and no shader pack. Camera culling also checks for a wall filling the view. Rejoin the world after enabling to include previously loaded meshes.",
   "slopium.generator_unavailable": "Iris, Oculus or an external frame generator prevents Slopium frame generation in this installation. Its settings are hidden."
 }

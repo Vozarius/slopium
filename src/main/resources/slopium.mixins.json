@@ -72,6 +72,7 @@
     "InstanceOwnershipMixin",
     "DistantRenderTimerMixin",
     "DistantBufferMixin",
+    "DistantRecordMixin",
     "DistantGeometryMixin",
     "SectionDrawMixin",
     "SodiumSectionAccess",

@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class IntegrationPolicyTest {
     @Test void newRecordsNeverReachLegacyVertexDecoder() {
         assertEquals(Terrain.WALL_AND_MESH, IntegrationPolicy.terrain("3.3.3"));
-        assertEquals(Terrain.WALL, IntegrationPolicy.terrain("3.5.0"));
+        assertEquals(Terrain.WALL_AND_RECORDS, IntegrationPolicy.terrain("3.5.0"));
         assertEquals(Terrain.OFF, IntegrationPolicy.terrain("3.5.1"));
         assertEquals(Terrain.OFF, IntegrationPolicy.terrain(null));
     }

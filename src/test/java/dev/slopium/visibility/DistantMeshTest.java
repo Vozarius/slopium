@@ -7,6 +7,80 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DistantMeshTest {
+    private static void records(ByteBuffer b,int dir,int level,int x,int y,int z,int w,int h,int drops,int count) {
+        for(int i=0;i<count;i++) b.putInt(x|(y<<16)).putInt(z).putInt(w|(h<<16))
+            .putLong(0).putInt(drops).putInt(0).putInt((level<<16)|(dir<<8));
+    }
+
+    @Test void recordsUseColumnUnitsAndKeepTailAndModelGroups() {
+        ByteBuffer b=ByteBuffer.allocate(32*513+5).order(ByteOrder.LITTLE_ENDIAN);
+        b.position(5);
+        records(b,3,3,12,4,0,2,2,0,256);
+        records(b,3,3,48,4,0,2,2,0,256);
+        records(b,8,0,400,4,0,0,0,0,1);
+        b.flip().position(5);
+        var m=DistantMesh.records(b,513*4);
+        assertEquals(5,b.position());
+        int[] first=new int[2], counts=new int[2];
+        assertEquals(2,m.ranges(view(0),513*4,-100,-5,-30,first,counts));
+        assertArrayEquals(new int[]{0,512},first);
+        assertArrayEquals(new int[]{256,1},counts);
+        assertEquals(1,m.ranges(view(64),513*4,-100,-5,-30,first,counts));
+        assertEquals(512,first[0]);
+    }
+
+    @Test void recordsCheckEachNormalAndConservativelyKeepLoweredWater() {
+        for(int dir=0;dir<6;dir++) {
+            var b=ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN);
+            records(b,dir,0,0,0,0,2,2,0,1);
+            var m=DistantMesh.records(b.flip(),4);
+            float x=dir>=4?5:0,y=dir<=1?5:0;
+            boolean away=dir==1||dir==2||dir==5;
+            assertEquals(away?0:-1,m.ranges(view(0),4,x,y,-20,new int[1],new int[1]),"direction "+dir);
+        }
+        var water=ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN);
+        records(water,1,1,0,0,0,3,1,0xff00,1);
+        assertEquals(-1,DistantMesh.records(water.flip(),4).ranges(view(0),4,0,5,-20,new int[1],new int[1]));
+    }
+
+    @Test void recordFormatRefusesMalformedInput() {
+        var b=ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN);
+        assertNull(DistantMesh.records(null,4));
+        assertNull(DistantMesh.records(b,8));
+        assertNull(DistantMesh.records(b,3));
+        records(b,7,0,0,0,0,1,1,0,1);
+        assertNull(DistantMesh.records(b.flip(),4));
+        b.put(29,(byte)3).put(30,(byte)20);
+        assertNull(DistantMesh.records(b,4));
+    }
+
+    @Test void frontFacingLodBoxesSurviveScaleRotationAndClipping() {
+        var rng=new java.util.Random(0x350);
+        int[] axes={1,1,2,2,0,0};
+        for(int dir=0;dir<6;dir++) for(int level=0;level<=6;level++) {
+            for(int sample=0;sample<32;sample++) {
+                int x=rng.nextInt(64),y=rng.nextInt(320),z=rng.nextInt(64);
+                int w=1+rng.nextInt(64),h=1+rng.nextInt(32);
+                int axis=axes[dir], scale=1<<level;
+                var b=ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN);
+                records(b,dir,level,x,y,z,w,h,0,1);
+                var m=DistantMesh.records(b.flip(),4);
+                float[] center={x*scale,y,z*scale};
+                if(axis==0) { center[2]+=w*scale*.5f;center[1]+=h*.5f; }
+                if(axis==1) { center[0]+=w*scale*.5f;center[2]+=h*scale*.5f; }
+                if(axis==2) { center[0]+=w*scale*.5f;center[1]+=h*.5f; }
+                var target=new org.joml.Vector3f(rng.nextFloat()*2-1,rng.nextFloat()*2-1,rng.nextFloat()*2-1);
+                target.setComponent(axis,dir%2==0?1:-1).normalize().mul(64+rng.nextInt(3000));
+                var up=axis==1 ? new org.joml.Vector3f(0,0,1) : new org.joml.Vector3f(0,1,0);
+                var view=new DistantMesh.View();
+                assertTrue(view.setup(new Matrix4f().perspective(.85f,1.8f,.1f,8000f)
+                    .lookAt(new org.joml.Vector3f(),target,up).get(new float[16]),target.length()-1,2560,1385));
+                assertEquals(-1,m.ranges(view,4,target.x-center[0],target.y-center[1],
+                        target.z-center[2],new int[1],new int[1]));
+            }
+        }
+    }
+
     private static void plane(ByteBuffer b,int z,boolean reverse,int count) {
         for(int i=0;i<count;i++) for(int k=0;k<4;k++) {
             int v=reverse ? (4-k)%4 : k;

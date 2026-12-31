@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Pinned to the built-in DH 3.3.3 NeoForge OpenGL program, inside both original draw locks. */
+/** Pinned to DH 3.3.3 and 3.5.0 NeoForge OpenGL, inside both original draw locks. */
 @Pseudo
 @Mixin(targets="com.seibel.distanthorizons.common.render.openGl.terrain.GlDhTerrainShaderProgram_neoforge", remap=false)
 abstract class DistantGeometryMixin {

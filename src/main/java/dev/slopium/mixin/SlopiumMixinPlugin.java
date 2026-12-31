@@ -41,10 +41,13 @@ public final class SlopiumMixinPlugin implements IMixinConfigPlugin {
             case "dev.slopium.mixin.SparkClientAnalysisMixin" -> {
                 if (!supports(Module.SPARK)) return false;
             }
-            case "dev.slopium.mixin.DistantGeometryMixin", "dev.slopium.mixin.DistantBufferMixin" -> {
+            case "dev.slopium.mixin.DistantRecordMixin" -> {
+                if (IntegrationPolicy.terrain(version("distanthorizons")) != IntegrationPolicy.Terrain.WALL_AND_RECORDS) return false;
+            }
+            case "dev.slopium.mixin.DistantBufferMixin" -> {
                 if (IntegrationPolicy.terrain(version("distanthorizons")) != IntegrationPolicy.Terrain.WALL_AND_MESH) return false;
             }
-            case "dev.slopium.mixin.DistantRenderTimerMixin" -> {
+            case "dev.slopium.mixin.DistantRenderTimerMixin", "dev.slopium.mixin.DistantGeometryMixin" -> {
                 if (IntegrationPolicy.terrain(version("distanthorizons")) == IntegrationPolicy.Terrain.OFF) return false;
             }
             case "dev.slopium.mixin.EntityCullingSnapshotMixin" -> {

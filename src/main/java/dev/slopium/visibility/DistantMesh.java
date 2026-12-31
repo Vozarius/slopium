@@ -55,6 +55,45 @@ public final class DistantMesh {
         return mesh;
     }
 
+    // DH 3.5.0 NeoForge, terrain_decode.glsl. Four vertices share one 32-byte
+    // texture record. Box faces use column units horizontally, blocks vertically.
+    private static final int[] RECORD_FACE={4,3,6,5,2,1};
+    public static DistantMesh records(ByteBuffer bytes,int vertices) {
+        if(bytes==null || vertices<4 || (vertices&3)!=0 || bytes.remaining()!=vertices*8L
+                || ByteOrder.nativeOrder()!=ByteOrder.LITTLE_ENDIAN) return null;
+        var src=bytes.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+        var mesh=new DistantMesh(vertices/4);
+        int[] box=mesh.bounds;
+        int p=src.position();
+        for(int i=0;i<box.length;i+=WIDTH) {
+            int end=p+Math.min(GROUP*32,src.limit()-p);
+            int minX=Integer.MAX_VALUE,minY=minX,minZ=minX,maxX=0,maxY=0,maxZ=0,face=-1;
+            boolean model=false;
+            for(;p<end;p+=32) {
+                int flags=src.get(p+29)&255, dir=flags&7, detail=src.get(p+30)&255;
+                // Custom models use a separate corner table, including foliage
+                // offsets and flat decals. Keep the entire group unconditionally.
+                if((flags&40)!=0) { model=true; p=end; break; }
+                if(dir>=6 || detail>12 || (flags&192)!=0) return null;
+                int x=src.getChar(p)<<detail,y=src.getChar(p+2),z=src.getChar(p+4)<<detail;
+                int w=src.getChar(p+8),h=src.getChar(p+10);
+                boolean lowered=src.getInt(p+20)!=0;
+                minX=Math.min(minX,x); minY=Math.min(minY,y-(lowered?1:0)); minZ=Math.min(minZ,z);
+                maxX=Math.max(maxX,x+(dir<4?w<<detail:0));
+                maxY=Math.max(maxY,y+(dir>=2?h:0));
+                maxZ=Math.max(maxZ,z+((dir<2?h:dir>=4?w:0)<<detail));
+                // Sloping water tops do not share the box normal.
+                int normal=lowered || w==0 || h==0 ? 0 : RECORD_FACE[dir];
+                face=face==-1 ? normal : face==normal ? face : 0;
+            }
+            if(model) { box[i+6]=-1; continue; }
+            box[i]=minX; box[i+1]=minY; box[i+2]=minZ;
+            box[i+3]=maxX; box[i+4]=maxY; box[i+5]=maxZ;
+            box[i+6]=face;
+        }
+        return mesh;
+    }
+
     private static int normal(ByteBuffer b,int p) {
         // DH's shader changes x/z by up to 0.01. Require the exact same
         // micro offset on the constant axis of all four vertices.
@@ -139,7 +178,7 @@ public final class DistantMesh {
         }
         int runs=0, kept=0;
         for(int i=0,q=0;i<bounds.length;i+=WIDTH,q+=GROUP) {
-            if(view.reject(x+bounds[i],y+bounds[i+1],z+bounds[i+2],
+            if(bounds[i+6]>=0 && view.reject(x+bounds[i],y+bounds[i+1],z+bounds[i+2],
                     x+bounds[i+3],y+bounds[i+4],z+bounds[i+5],bounds[i+6])) continue;
             int n=Math.min(GROUP,quads-q);
             if(runs>0 && first[runs-1]+counts[runs-1]==q) counts[runs-1]+=n;

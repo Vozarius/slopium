@@ -38,6 +38,7 @@ import static org.lwjgl.opengl.GL33C.*;
 @Mod(value = "slopium_factory", dist = Dist.CLIENT)
 public final class FactoryBenchmark {
     private static final String MODE = System.getProperty("slopium.factoryMode");
+    private final CityTrial city = "export39".equals(MODE) ? new CityTrial() : null;
     private static final org.slf4j.Logger LOG = LogUtils.getLogger();
     private static final BlockPos ORIGIN = new BlockPos(28, 69, 102); // absolute controller coordinates in factory04
     private final long id = System.currentTimeMillis();
@@ -179,11 +180,11 @@ public final class FactoryBenchmark {
         }
         // The freshly copied Still Life fixture carries an experimental worldgen marker.
         // Make Minecraft's normal backup of this disposable copy. Never erase its cache.
-        if(REPLAY!=null && started && !backedUp && !building && mc.level==null
+        if((REPLAY!=null || city!=null) && started && !backedUp && !building && mc.level==null
                 && mc.screen instanceof net.minecraft.client.gui.screens.BackupConfirmScreen screen
                 && screen.getTitle().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents text
                 && text.getKey().equals("selectWorld.backupQuestion.experimental")
-                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-38")) {
+                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith(city!=null ? CityTrial.ROOT : "run/smoke-factory-triple-38")) {
             try {
                 backedUp=true;
                 var field=screen.getClass().getDeclaredField("onProceed");
@@ -194,25 +195,26 @@ public final class FactoryBenchmark {
         }
         // A release notification can replace the title before the overlay closes.
         // Never install updates or touch the player's profile from the fixture.
-        if (triple() && !started && mc.level == null && mc.getOverlay() == null && mc.screen != null
+        if ((triple() || city!=null) && !started && mc.level == null && mc.getOverlay() == null && mc.screen != null
                 && mc.screen.getClass().getName().equals("xaero.lib.client.gui.GuiUpdateAll")
-                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith("run/smoke-factory-triple-38")) {
+                && mc.gameDirectory.toPath().toAbsolutePath().normalize().endsWith(city!=null ? CityTrial.ROOT : "run/smoke-factory-triple-38")) {
             mc.setScreen(new TitleScreen());
         }
         if (!started && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
             started = true;
             if (!mc.gameDirectory.getAbsoluteFile().toPath().normalize().endsWith("run/smoke-factory-" + MODE + (triple() ? "-38" : ""))
                 || ModList.get().isLoaded("slopium") == MODE.equals("baseline")) throw new AssertionError("Wrong profile");
-            if (!MODE.equals("baseline") && !cityTest() && !panelTest()) configure();
+            if (city==null && !MODE.equals("baseline") && !cityTest() && !panelTest()) configure();
             mc.options.pauseOnLostFocus = false;
             mc.options.enableVsync().set(false);
             mc.options.framerateLimit().set(260);
-            mc.options.renderDistance().set(triple() ? 32 : 10);
+            mc.options.renderDistance().set(triple() || city!=null ? 32 : 10);
             mc.options.simulationDistance().set(8);
             mc.options.bobView().set(false);
             mc.options.hideGui = true;
             mc.options.graphicsMode().set(net.minecraft.client.GraphicsStatus.FANCY);
             mc.options.particles().set(net.minecraft.client.ParticleStatus.ALL);
+            if(city!=null) { city.open(mc); return; }
             if(REPLAY!=null) {
                 try {
                     String copy=copyFixture(mc.gameDirectory.toPath());
@@ -242,6 +244,7 @@ public final class FactoryBenchmark {
         if (triple() && started && mc.level == null && mc.screen instanceof TitleScreen
                 && System.currentTimeMillis() - id > 180000) throw new AssertionError("Triple world failed to open");
         if (!started || mc.level == null || mc.player == null || mc.screen != benchmarkScreen) return;
+        if (city!=null) { city.tick(mc); return; }
         if (!building) {
             building = true;
             var server = Objects.requireNonNull(mc.getSingleplayerServer());
@@ -447,6 +450,12 @@ public final class FactoryBenchmark {
     }
 
     private void frame(RenderFrameEvent.Post event) {
+        if (city!=null) {
+            if (System.currentTimeMillis()-id > 3000000L) throw new AssertionError("City timeout");
+            try { city.frame(Minecraft.getInstance(),id); }
+            catch(Exception e) { throw new AssertionError(e); }
+            return;
+        }
         if (timing) {
             glQueryCounter(queries[(issued%16)*2+1],GL_TIMESTAMP);
             issued++;
@@ -617,6 +626,14 @@ public final class FactoryBenchmark {
             if (uploads != null) uploads.close();
             throw new AssertionError("Factory trial failed", ex);
         }
+    }
+
+    static void cityDraws(boolean enable, int frames) {
+        countDraws = enable;
+        if (!enable) draws.entrySet().stream().sorted(Comparator.comparingLong(e -> -e.getValue()[0])).limit(8)
+            .forEach(e -> LOG.info("CITY draw {} us/frame={} calls/frame={}",e.getKey().getSimpleName(),
+                e.getValue()[0]/1000/frames,e.getValue()[1]/frames));
+        draws.clear();
     }
 
     private void inspect(Minecraft mc) throws Exception {
