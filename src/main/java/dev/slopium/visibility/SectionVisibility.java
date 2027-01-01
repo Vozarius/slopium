@@ -10,5 +10,14 @@ public final class SectionVisibility {
     public static void resetCounters(){GpuSections.resetCounters();}
     public static void clear(){GpuSections.invalidate();}
     public static String describe(BlockPos p){return "Section "+(p.getX()>>4)+", "+(p.getY()>>4)+", "+(p.getZ()>>4)+" | minimum="+minimum()+" | "+GpuSections.describe(p);}
-    public static String status(){return GpuSections.status();}
+    public static String status(){
+        var c=SlopiumConfig.get();
+        var reason=dev.slopium.client.Slopium.loaded("iris") || dev.slopium.client.Slopium.loaded("oculus")
+            ? "Iris/Oculus loaded, section shaders unavailable"
+            : !c.enabled ? "Slopium disabled"
+            : dev.slopium.terrain.TerrainBackend.active() ? "NV terrain"
+            : !c.gpuGlassCulling ? "GPU depth disabled"
+            : !c.visibleSections ? "section mask disabled" : "requested";
+        return GpuSections.status()+" | "+reason+" | current="+GpuSections.current();
+    }
 }

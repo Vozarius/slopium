@@ -32,6 +32,7 @@ public final class SlopiumStats {
     public static long cameraChecks, cameraRejects, cellTests, cellSkips;
     public static long windowHits, windowChecks;
     public static int windowHidden;
+    public static boolean directWindows, windowActive;
     public static boolean flywheelNativeDepth, flywheelGpuModels;
 
     public static void reset() {

@@ -128,7 +128,7 @@
   "slopium.create_visibility": "Hide regular Create models",
   "slopium.create_visibility.tooltip": "Hide selected special models behind obstacles or always. Static geometry remains; Flywheel is separate. Centre checks may lag.",
   "slopium.flywheel_visibility": "Hide Flywheel models",
-  "slopium.flywheel_visibility.tooltip": "Hide selected blocks’ Flywheel instances behind obstacles or always. Parts follow their owner; static geometry remains. Sable is protected.",
+  "slopium.flywheel_visibility.tooltip": "Hide selected blocks’ Flywheel instances behind obstacles or always. Parts follow their owner; static geometry remains. Sable is protected. With Iris or Oculus loaded, the 16×16×16 section mask is unavailable. In dense indirect scenes the window check targets the crosshair within 12 blocks. Block filters apply.",
   "slopium.animation_visibility": "Pause CPU animations",
   "slopium.animation_visibility.tooltip": "Skip selected visuals’ CPU updates behind obstacles or everywhere. Shader rotation continues. Visibility updates with a delay.",
   "slopium.create_tick_mode": "Tick throttling",

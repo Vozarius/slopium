@@ -203,6 +203,7 @@ public final class FlywheelCullingIndex {
             && c.cameraCulling && c.occludeCreateAnimations && c.throttleCreateVisuals
             && !c.disableFlywheelRendering && !c.freezeCreateAnimations
             && entries.size()>=(directWindows ? 3072 : 4096);
+        SlopiumStats.directWindows=directWindows;
         SlopiumStats.flywheelNativeDepth=nativeDepth;
         SlopiumStats.flywheelGpuModels=gpuModels;
         boolean active=c.enabled&&(c.disableFlywheelRendering||(c.occludeFlywheel&&!gpuModels)||c.occludeCreateAnimations||c.freezeCreateAnimations||(c.cameraCulling&&!nativeDepth));
@@ -327,6 +328,7 @@ public final class FlywheelCullingIndex {
                 SlopiumStats.flywheelCullPasses++;
                 SlopiumStats.flywheelCullNanos+=elapsed;
                 SlopiumStats.flywheelCullMaxNanos=Math.max(SlopiumStats.flywheelCullMaxNanos,elapsed);
+                SlopiumStats.windowActive=window.active();
                 SlopiumStats.windowHidden=behindWindow;
                 SlopiumStats.flywheelTracked=entries.size();SlopiumStats.flywheelSupported=supported;
                 SlopiumStats.flywheelAltered=altered.size();

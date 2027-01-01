@@ -42,6 +42,7 @@ final class CityTrial {
         return switch(trial) {
             case "dh","room40" -> phase%2==0 ? new int[]{0,1,1,0,1,0,0,1} : new int[]{1,0,0,1,0,1,1,0};
             case "queue41" -> new int[]{0,2,2,0,2,0,0,2};
+            case "profile43" -> phase%2==0?new int[]{0,1,1,0}:new int[]{1,0,0,1};
             case "load42" -> new int[]{0,1,1,0,1,0,0,1};
             case "warehouse" -> new int[]{1,1,1,1};
             case "draws", "release" -> new int[]{1};
@@ -63,6 +64,10 @@ final class CityTrial {
         return Class.forName("dev.slopium.visibility.TickIndex").getField("jumped").getLong(null);
     }
     private void configureWindow() throws Exception {
+        if(trial.equals("profile43")) {
+            var type=Class.forName("dev.slopium.client.SlopiumConfig");
+            type.getField("emptyChains").setBoolean(type.getMethod("get").invoke(null),tests[phase][window]==1);
+        }
         if(trial.equals("load42")) {
             boolean on=tests[phase][window]==1;
             geometry(true);
@@ -163,7 +168,7 @@ final class CityTrial {
             if(missing>0 || now-arrived< (phase==0?(heavy?65:35):5)*1_000_000_000L)return;
             if(mc.options.getEffectiveRenderDistance()!=(heavy?12:32)||mc.options.enableVsync().get()
                 ||mc.getMainRenderTarget().width!=2560||mc.getMainRenderTarget().height!=1385
-                ||!Files.readString(Path.of("config/DistantHorizons.toml")).contains("lodChunkRenderDistanceRadius = "+(heavy?2048:256)))
+                ||!Files.readString(Path.of("config/DistantHorizons.toml")).contains("lodChunkRenderDistanceRadius = "+(heavy && !trial.equals("profile43")?2048:256)))
                 throw new AssertionError("City settings");
             ready=true;arrived=now;
             configureWindow();

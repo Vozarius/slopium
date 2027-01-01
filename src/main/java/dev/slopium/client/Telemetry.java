@@ -144,16 +144,16 @@ public final class Telemetry {
     private final Map<String,Object> info = new LinkedHashMap<>();
     private final Path file;
     private static final int RING = 16, STRIDE = 7;
-    private static final int PASSES = 3;
-    private final int[] queries = new int[RING * (STRIDE + PASSES * 2)];
-    private final int[] passMask = new int[RING], passStarted = new int[RING];
+    private static final int PASSES = 3, LIMIT=8;
+    private final int[] queries = new int[RING * (STRIDE + PASSES * LIMIT * 2)];
+    private final int[] started=new int[RING*PASSES], finished=new int[RING*PASSES];
     private final int[] stageCounts = new int[RING];
     private final long[] queryFrames = new long[RING];
     private int issued, collected;
     private boolean gpu;
     private long start, pre, previous, tick, tickCost, stage, frame, lastSample;
     private int ticks, loads, unloads;
-    private volatile long heartbeat;
+    private final FrameProbe probe;
     private volatile String stopped;
     private final StringBuilder stages = new StringBuilder();
     private final long[] histogram = new long[60001];
@@ -167,10 +167,10 @@ public final class Telemetry {
                 root.then(Commands.literal(action).executes(ctx -> command(action)));
             e.getDispatcher().register(Commands.literal("slopium").then(root));
         });
-        bus.addListener((ClientTickEvent.Pre e) -> {var s=active;if(s!=null)s.tick=System.nanoTime();});
+        bus.addListener((ClientTickEvent.Pre e) -> {var s=active;if(s!=null){FrameProbe.phase(FrameProbe.Phase.TICK);s.tick=System.nanoTime();}});
         bus.addListener((ClientTickEvent.Post e) -> {
             var s=active;
-            if(s!=null && s.tick!=0){s.tickCost+=System.nanoTime()-s.tick;s.ticks++;s.tick=0;}
+            if(s!=null && s.tick!=0){s.tickCost+=System.nanoTime()-s.tick;s.ticks++;s.tick=0;FrameProbe.phase(FrameProbe.Phase.TASKS);}
         });
         bus.addListener((RenderFrameEvent.Pre e) -> {var s=active;if(s!=null)s.begin();});
         bus.addListener((RenderFrameEvent.Post e) -> {var s=active;if(s!=null && s.pre!=0)s.end();});
@@ -212,6 +212,7 @@ public final class Telemetry {
                 var worker=new Thread(s::write,"Slopium telemetry");
                 worker.setDaemon(true);
                 active=s;
+                s.probe.install();
                 worker.start();
                 tell("Телеметрия включена на срок до 15 минут. /slopium telemetry stop");
                 var config = SlopiumConfig.get();
@@ -274,7 +275,14 @@ public final class Telemetry {
             }
         }
         info.put("settings",JSON.toJsonTree(SlopiumConfig.get()));
+        info.put("profileVersion",43);
+        info.put("integratedServer",mc.hasSingleplayerServer());
         info.put("schema",List.of(
+            "loop: frameId (0=no event, -1=multiple) startUs durationUs clientCpuUs allocatedBytes tasksUs tickUs preEventUs drawUs postEventUs presentUs tailUs detailed invalidPairs tracksEvents tracksWallUs tracksRefreshCalls. CPU/bytes -1 unavailable. Tracks wall nested.",
+            "blockCost: frameId tick|dispatch|tracks blockId calls inclusiveNs maxNs emptyChains. Random 1/12 loops. Tracks rows time refresh by owner. Event time on loop may overlap.",
+            "gpuCalls: frameId [started measured sumUs] for sodiumSolid, flywheel, DH. Up to 8 per pass, includes idle, -1 missing. Not additive across passes.",
+            "visibility: frameId sectionsConfigured glassConfigured irisOrOculus allBlocks gpuRequested gpuCurrent nativeDepth gpuModels directWindows windowActive cumulativeCandidates cumulativeCommands cumulativeFlywheelDispatches diagnostics",
+            "stackProbe: stackUs captureUs (render thread stack, randomized across all intervals)",
             "frame: endUs id intervalUs renderUs tickUs ticks menu paused focused yaw pitch sourceFps outputFps generatedTotal stage=deltaUs...",
             "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs lightTextureUs cumulativeFarLists cumulativeFarEntries cumulativePlaneHits cumulativeFilterUs dhCpuUs debugOverlayCpuUs xaeroFinishUs xaeroFinishCount",
             "distant: frameId cumulativeQuads cumulativeOmitted cumulativeBuffers cumulativeRejected cumulativeCompactTicks cumulativeParticleQueries cumulativeParticleHits cumulativeParticleEmpty cumulativeDhWallSkips",
@@ -293,12 +301,14 @@ public final class Telemetry {
             "gpuStages: frameId toSkyUs solidUs toEntitiesUs blockEntitiesUs toTranslucentUs tailUs (first complete level pass, includes idle)",
             "gpu: frameId timestampSpanUs (includes idle, delayed, missing if unavailable)",
             "scene: us width height view sim limit vsync entities particles chunksIn chunksOut terrain flywheel visuals revision",
+            "worker: us group precedingCpuUs state class.method... (one busiest thread per group >10ms, point sample, not the cost of the stack)",
             "cpu: us elapsedMs systemPercent processPercent heapUsedBytes gcMs gcCount group=cpuMs...",
-            "stack: us renderThreadState class.method... (sampled during slow intervals)",
+            "stack: us renderThreadState class.method... (all intervals, wall samples, not CPU percentages)",
             "mark: us","settings: us json","All times relative to start. Frame intervals include menus. Summary excludes menu, pause and unfocused frames."));
         gpu=org.lwjgl.opengl.GL.getCapabilities().OpenGL33;
         if(gpu)glGenQueries(queries);
-        start=heartbeat=System.nanoTime();
+        start=System.nanoTime();
+        probe=new FrameProbe(start,this::row);
     }
 
     private long us(){return (System.nanoTime()-start)/1000;}
@@ -307,6 +317,7 @@ public final class Telemetry {
         var s=active;
         if(s==null)return;
         active=null;
+        FrameProbe.stop();
         if(s.gpu)glDeleteQueries(s.queries);
         s.stopped=reason;
     }
@@ -316,22 +327,38 @@ public final class Telemetry {
         var s=active;
         if(s==null || s.client!=Thread.currentThread() || !s.gpu || s.pre==0 || s.issued-s.collected>=RING) return false;
         int slot=s.issued%RING;
-        if ((s.passStarted[slot] & (1<<pass))!=0) return false;
-        s.passStarted[slot]|=1<<pass;
-        glQueryCounter(s.queries[STRIDE*RING+2*(slot*PASSES+pass)],GL_TIMESTAMP);
+        int key=slot*PASSES+pass;
+        int n=s.started[key]++;
+        if(n>=LIMIT || n!=s.finished[key])return false;
+        glQueryCounter(s.queries[STRIDE*RING+2*(key*LIMIT+n)],GL_TIMESTAMP);
         return true;
     }
     public static void endDraw(int pass) {
         var s=active;
-        if(s==null || !s.gpu || s.pre==0) return;
-        int slot=s.issued%RING;
-        glQueryCounter(s.queries[STRIDE*RING+2*(slot*PASSES+pass)+1],GL_TIMESTAMP);
-        s.passMask[slot]|=1<<pass;
+        if(s==null || !s.gpu || s.pre==0 || s.client!=Thread.currentThread()) return;
+        int key=(s.issued%RING)*PASSES+pass;
+        int n=s.finished[key];
+        if(n>=LIMIT || n>=s.started[key])return;
+        glQueryCounter(s.queries[STRIDE*RING+2*(key*LIMIT+n)+1],GL_TIMESTAMP);
+        s.finished[key]++;
     }
-    private long drawTime(int slot, int pass) {
-        if ((passMask[slot] & (1<<pass))==0) return -1;
-        int i=STRIDE*RING+2*(slot*PASSES+pass);
-        return (glGetQueryObjecti64(queries[i+1],GL_QUERY_RESULT)-glGetQueryObjecti64(queries[i],GL_QUERY_RESULT))/1000;
+    private void drawTimes(int slot) {
+        var first=new StringBuilder("gpuDraw\t").append(queryFrames[slot]);
+        var all=new StringBuilder("gpuCalls\t").append(queryFrames[slot]);
+        for(int pass=0;pass<PASSES;pass++){
+            int key=slot*PASSES+pass;
+            long head=-1,sum=0;
+            for(int n=0;n<finished[key];n++){
+                int i=STRIDE*RING+2*(key*LIMIT+n);
+                long ns=glGetQueryObjecti64(queries[i+1],GL_QUERY_RESULT)-glGetQueryObjecti64(queries[i],GL_QUERY_RESULT);
+                if(n==0)head=ns/1000;
+                sum+=ns;
+            }
+            first.append('\t').append(head);
+            all.append('\t').append(started[key]).append('\t').append(finished[key])
+                .append('\t').append(finished[key]==0?-1:sum/1000);
+        }
+        row(first.toString());row(all.toString());
     }
 
     // A missing or out-of-order stage must not read old queries from a recycled slot.
@@ -371,11 +398,14 @@ public final class Telemetry {
                     }
                     row(spans.append('\t').append((end-prev)/1000).toString());
                 }
-                row("gpuDraw\t"+queryFrames[slot]+"\t"+drawTime(slot,SODIUM_SOLID)+"\t"+drawTime(slot,FLYWHEEL)+"\t"+drawTime(slot,DH));
+                drawTimes(slot);
                 collected++;
             }
             if(issued-collected<RING) {
-                stageCounts[issued%RING] = passMask[issued%RING] = passStarted[issued%RING] = 0;
+                stageCounts[issued%RING]=0;
+                int base=(issued%RING)*PASSES;
+                Arrays.fill(started,base,base+PASSES,0);
+                Arrays.fill(finished,base,base+PASSES,0);
                 glQueryCounter(queries[(issued%RING)*STRIDE],GL_TIMESTAMP);
             }
         }
@@ -385,10 +415,11 @@ public final class Telemetry {
     private long revision=-1;
     private boolean reportedDistant,reportedParticleSpace;
     private int reportedBudget;
+    private boolean reportedChains;
     private boolean reportedBank, reportedLinear, reportedBounds;
     private void end() {
         long now=System.nanoTime();
-        heartbeat=now;
+        FrameProbe.frame(frame);
         if(gpu && issued-collected<RING) {
             glQueryCounter(queries[(issued%RING)*STRIDE+STRIDE-1],GL_TIMESTAMP);
             queryFrames[issued%RING]=frame;
@@ -439,6 +470,12 @@ public final class Telemetry {
         if(SlopiumConfig.get().diagnostics) row("walls\t"+frame+"\t"+SlopiumStats.flywheelTracked+"\t"+SlopiumStats.flywheelSupported
             +"\t"+SlopiumStats.flywheelAltered+"\t"+SlopiumStats.windowHidden+"\t"+SlopiumStats.windowChecks+"\t"+SlopiumStats.windowHits
             +"\t"+SlopiumStats.wallFlywheelInstancesHidden+"\t"+SlopiumStats.visibilityPending+"\t"+SlopiumStats.visibilityRays+"\t"+SlopiumStats.flywheelBudgetYields+"\t"+SlopiumStats.visibilityNanos/1000+"\t"+dev.slopium.visibility.DistantWall.skipped);
+        var cfg=SlopiumConfig.get();
+        row("visibility\t"+frame+"\t"+cfg.visibleSections+"\t"+cfg.gpuGlassCulling+"\t"+(Slopium.loaded("iris")||Slopium.loaded("oculus"))
+            +"\t"+dev.slopium.visibility.ProcessedBlocks.all()+"\t"+dev.slopium.visibility.GpuSections.requested()
+            +"\t"+dev.slopium.visibility.GpuSections.current()+"\t"+SlopiumStats.flywheelNativeDepth+"\t"+SlopiumStats.flywheelGpuModels
+            +"\t"+SlopiumStats.directWindows+"\t"+SlopiumStats.windowActive+"\t"+dev.slopium.visibility.GpuSections.candidates
+            +"\t"+dev.slopium.visibility.GpuSections.commands+"\t"+dev.slopium.visibility.GpuSections.flywheelDispatches+"\t"+cfg.diagnostics);
         row("pipeline\t"+frame+"\t"+syncNs/1000+"\t"+engineNs/1000+"\t"+uploadCalls+"\t"+uploadBytes
             +"\t"+uploadNs/1000+"\t"+swapNs/1000+"\t"+vramCalls+"\t"+vramNs/1000+"\t"+vramReused
             +"\t"+(issued-collected)+"\t"+GeometryStream.enabled);
@@ -454,10 +491,11 @@ public final class Telemetry {
         previous=now;pre=0;tickCost=0;ticks=0;
         // Benchmark windows change live fields without saving or rebuilding the world.
         var settings = SlopiumConfig.get();
-        if (revision != Slopium.configRevision() || reportedBudget != settings.createVisualBudgetUs
+        if (revision != Slopium.configRevision() || reportedChains!=settings.emptyChains || reportedBudget != settings.createVisualBudgetUs
                 || reportedBank != settings.tickerBank || reportedLinear != settings.linearTicks
                 || reportedBounds != settings.groupBounds || reportedDistant!=settings.distantGeometry
                 || reportedParticleSpace!=settings.cacheParticleSpace) {
+            reportedChains=settings.emptyChains;
             reportedParticleSpace=settings.cacheParticleSpace;
             reportedDistant=settings.distantGeometry;
             revision = Slopium.configRevision();
@@ -506,27 +544,37 @@ public final class Telemetry {
                 zip.putNextEntry(new ZipEntry("timeline.tsv"));
                 var out=new BufferedWriter(new OutputStreamWriter(zip,StandardCharsets.UTF_8));
                 var sampler=new TelemetrySampler(client);
+                var report=new LoopReport();
                 long next=0,stack=0;
                 while(stopped==null || !rows.isEmpty()) {
-                    String value=rows.poll(20,TimeUnit.MILLISECONDS);
-                    if(value!=null){out.write(value);out.newLine();}
+                    String value=rows.poll(Math.max(0,stack-System.nanoTime()),TimeUnit.NANOSECONDS);
+                    if(value!=null){out.write(value);out.newLine();report.accept(value);}
                     long now=System.nanoTime();
                     if(stopped==null && now>=next) {
-                        row(sampler.sample(us()));
+                        row(sampler.sample(us(),this::row));
                         next=now+1000000000L;
                     }
-                    if(stopped==null && now>=stack && now-heartbeat>24000000L) {
-                        row(sampler.stack(us()));
-                        stack=now+50000000L;
+                    if(stopped==null && now>=stack) {
+                        long t=us();
+                        String trace=sampler.stack(t);
+                        long cost=us()-t;
+                        report.stack(cost);
+                        out.write(trace);out.newLine();
+                        out.write("stackProbe\t"+t+"\t"+cost);out.newLine();
+                        stack=System.nanoTime()+ThreadLocalRandom.current().nextLong(15_000_000L,32_000_001L);
                     }
                 }
                 out.flush();
                 zip.closeEntry();
                 info.put("reason",stopped);info.put("droppedRows",lost.get());
+                info.put("gpuIssued",issued);info.put("gpuCollected",collected);
                 info.put("gameFrames",measured);
                 info.put("loopFps",duration==0?0:measured*1e9/duration);
                 info.put("over16ms67",overBudget);info.put("maxMs",worst/1e6);
                 info.put("p95Ms",percentile(.95));info.put("p99Ms",percentile(.99));
+                zip.putNextEntry(new ZipEntry("profile.json"));
+                zip.write(new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(report.summary()).getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
                 zip.putNextEntry(new ZipEntry("summary.json"));
                 zip.write(new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(info).getBytes(StandardCharsets.UTF_8));
                 zip.closeEntry();

@@ -274,7 +274,7 @@ tasks.named('runFactoryClient') {
         startedAt = System.currentTimeMillis()
     }
     doLast {
-        def expectedShots = (factoryMode in ['export39','export42']) ? (cityTrial == 'load42' ? 24 : cityTrial == 'queue41' ? 16 : cityTrial == 'warehouse' ? 8 : cityTrial == 'room40' ? 24 : cityTrial == 'dh' ? 32 : 4) : 3
+        def expectedShots = (factoryMode in ['export39','export42']) ? (cityTrial == 'profile43' ? 12 : cityTrial == 'load42' ? 24 : cityTrial == 'queue41' ? 16 : cityTrial == 'warehouse' ? 8 : cityTrial == 'room40' ? 24 : cityTrial == 'dh' ? 32 : 4) : 3
         def shots = factoryDir.listFiles().findAll { it.name ==~ /factory-\d+-\d+\.png/ && it.lastModified() >= startedAt }
         if (shots.size() != expectedShots) throw new GradleException('Incomplete factory benchmark')
         if (factoryMode in ['telemetry', 'near', 'metro', 'district', 'wall','detail','urban','menu','triple','export39','export42']) {
@@ -332,11 +332,11 @@ tasks.named('sourcesJar') {
     from('LICENSE'); from('README.md'); from('THIRD_PARTY_NOTICES.md')
     from('docs/BETA19_TESTS.ru.md') { into 'docs' }
     from('docs/BETA20_TESTS.ru.md') { into 'docs' }
-    from('docs') { include 'HISTORY.ru.md', 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md', 'BETA27.ru.md', 'BETA28.ru.md', 'BETA29.ru.md', 'BETA30.ru.md', 'BETA31.ru.md', 'BETA32.ru.md', 'BETA33.ru.md', 'BETA34.ru.md', 'BETA35.ru.md', 'BETA36.ru.md', 'BETA37.ru.md', 'BETA38.ru.md', 'BETA39.ru.md', 'BETA40.ru.md', 'BETA41.ru.md', 'BETA42.ru.md', 'CLIENT_OPTIMIZATION.ru.md'; into 'docs' }
+    from('docs') { include 'HISTORY.ru.md', 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md', 'BETA27.ru.md', 'BETA28.ru.md', 'BETA29.ru.md', 'BETA30.ru.md', 'BETA31.ru.md', 'BETA32.ru.md', 'BETA33.ru.md', 'BETA34.ru.md', 'BETA35.ru.md', 'BETA36.ru.md', 'BETA37.ru.md', 'BETA38.ru.md', 'BETA39.ru.md', 'BETA40.ru.md', 'BETA41.ru.md', 'BETA42.ru.md', 'BETA43.ru.md', 'CLIENT_OPTIMIZATION.ru.md'; into 'docs' }
     from('src/factory') { into 'src/factory' }
     from('src/smoke') { into 'src/smoke' }
     from('src/test') { into 'src/test' }
-    from('analysis') { include 'compare_telemetry.py', 'compare_culling.py', 'compare_bank.py', 'city_trials.py', 'city39/*.csv', 'city40/*.csv', 'city41/*.csv', 'city42/*.csv'; into 'analysis' }
+    from('analysis') { include 'compare_telemetry.py', 'compare_culling.py', 'compare_bank.py', 'city_trials.py', 'city39/*.csv', 'city40/*.csv', 'city41/*.csv', 'city42/*.csv', 'city43/*.csv', 'profile43.py'; into 'analysis' }
     from('licenses') { into 'licenses' }
     from('native') { into 'native' }
     from('build.gradle'); from('settings.gradle'); from('gradle.properties')

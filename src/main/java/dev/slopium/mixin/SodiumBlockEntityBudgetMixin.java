@@ -84,4 +84,13 @@ public abstract class SodiumBlockEntityBudgetMixin {
             ci.cancel(); return;
         }
     }
+
+    @Inject(method="renderBlockEntity",at=@At(value="INVOKE",target=
+        "Lnet/minecraft/client/renderer/blockentity/BlockEntityRenderDispatcher;render(Lnet/minecraft/world/level/block/entity/BlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;)V"),require=0)
+    private static void slopium$beforeCall(CallbackInfo ci, @com.llamalad7.mixinextras.sugar.Local(argsOnly=true) BlockEntity blockEntity) {
+        dev.slopium.client.FrameProbe.enter(blockEntity,false);
+    }
+    @Inject(method="renderBlockEntity",at=@At(value="INVOKE",shift=At.Shift.AFTER,target=
+        "Lnet/minecraft/client/renderer/blockentity/BlockEntityRenderDispatcher;render(Lnet/minecraft/world/level/block/entity/BlockEntity;FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;)V"),require=0)
+    private static void slopium$afterCall(CallbackInfo ci) {dev.slopium.client.FrameProbe.leave();}
 }

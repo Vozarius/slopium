@@ -10,6 +10,7 @@
     "BlockEntityStateMixin",
     "BoundTickingBlockEntityMixin",
     "EntityCullingSnapshotMixin",
+    "TracksProbeMixin",
     "EmptyChainMixin",
     "SsrdEntityMixin",
     "LevelTickerBankMixin",

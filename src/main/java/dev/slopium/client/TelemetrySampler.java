@@ -28,13 +28,15 @@ final class TelemetrySampler {
         return "other";
     }
 
-    String sample(long us) {
+    String sample(long us, java.util.function.Consumer<String> sink) {
         try {
             var threads=ManagementFactory.getPlatformMXBean(com.sun.management.ThreadMXBean.class);
             var os=ManagementFactory.getPlatformMXBean(com.sun.management.OperatingSystemMXBean.class);
             long[] ids=threads.getAllThreadIds();
             long[] cpu=threads.getThreadCpuTime(ids);
             var groups=new TreeMap<String,Long>();
+            var hottest=new TreeMap<String,Long>();
+            var costs=new HashMap<String,Long>();
             for(int i=0;i<ids.length;i++){
                 if(cpu[i]<0)continue;
                 Long last=previous.put(ids[i],cpu[i]);
@@ -43,7 +45,27 @@ final class TelemetrySampler {
                     var info=threads.getThreadInfo(id,0);
                     return info==null?"other":group(info.getThreadName());
                 });
-                groups.merge(key,cpu[i]-last,Long::sum);
+                long elapsed=cpu[i]-last;
+                groups.merge(key,elapsed,Long::sum);
+                if(ids[i]!=client.threadId() && elapsed>costs.getOrDefault(key,10_000_000L)){
+                    hottest.put(key,ids[i]);
+                    costs.put(key,elapsed);
+                }
+            }
+            // One bounded batch. This instant's stack is context, never attribution
+            // of the preceding second's CPU delta to a single method.
+            if(!hottest.isEmpty()){
+                var keys=new ArrayList<>(hottest.keySet());
+                var traces=threads.getThreadInfo(hottest.values().stream().mapToLong(Long::longValue).toArray(),24);
+                for(int i=0;i<traces.length;i++){
+                    var t=traces[i];
+                    if(t==null)continue;
+                    var key=keys.get(i);
+                    var sample=new StringBuilder("worker\t").append(us).append('\t').append(key)
+                        .append('\t').append(costs.get(key)/1000).append('\t').append(t.getThreadState());
+                    for(var entry:t.getStackTrace())sample.append('\t').append(entry.getClassName()).append('.').append(entry.getMethodName());
+                    sink.accept(sample.toString());
+                }
             }
             if(previous.size()>16384){previous.clear();names.clear();}
             long ms=0,n=0;

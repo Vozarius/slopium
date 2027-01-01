@@ -88,5 +88,13 @@ public abstract class BoundTickingBlockEntityMixin implements dev.slopium.visibi
         return !slopium$eligible || !config.throttleHiddenCreate || !Slopium.createTickIntegrationAvailable()
             || !CreateTickControl.skipEligible(blockEntity, config);
     }
-}
 
+    @Inject(method="tick",at=@At(value="INVOKE",target=
+        "Lnet/minecraft/world/level/block/entity/BlockEntityTicker;tick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/BlockEntity;)V"),require=0)
+    private void slopium$beforeCall(CallbackInfo ci) {
+        dev.slopium.client.FrameProbe.enter(blockEntity,true);
+    }
+    @Inject(method="tick",at=@At(value="INVOKE",shift=At.Shift.AFTER,target=
+        "Lnet/minecraft/world/level/block/entity/BlockEntityTicker;tick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/BlockEntity;)V"),require=0)
+    private void slopium$afterCall(CallbackInfo ci) {dev.slopium.client.FrameProbe.leave();}
+}

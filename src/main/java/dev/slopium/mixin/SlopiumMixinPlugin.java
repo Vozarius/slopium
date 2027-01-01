@@ -28,7 +28,7 @@ public final class SlopiumMixinPlugin implements IMixinConfigPlugin {
         // Both depth passes are unavailable with these loaders, even with no pack selected.
         // Leave Sodium's material bits and shaders and Flywheel's compute shader untouched.
         switch (mixinClassName) {
-            case "dev.slopium.mixin.EmptyChainMixin" -> {
+            case "dev.slopium.mixin.TracksProbeMixin", "dev.slopium.mixin.EmptyChainMixin" -> {
                 if (!supports(Module.BOBS) || !supports(Module.TRACKS)) return false;
             }
             case "dev.slopium.mixin.SsrdEntityMixin" -> {
