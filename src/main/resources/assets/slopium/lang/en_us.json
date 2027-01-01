@@ -1,5 +1,4 @@
 {
-  "slopium.version": "Beta 39",
   "slopium.distant_block_sounds": "Skip distant block sounds",
   "slopium.near_cracks": "Nearby breaking overlays",
   "slopium.limit_mesh_workers": "Limit background mesh workers",
@@ -92,7 +91,7 @@
   "slopium.particle_range.tooltip": "Hide distant standard particles. Motion and lifetime remain.",
   "slopium.particle_render_distance": "Particle distance, blocks",
   "slopium.create_tick_bank": "Early ticker skipping",
-  "slopium.create_tick_bank.tooltip": "Normal checks every ticker. Batched shares checks within a tick. Early bypasses sleeping tickers before dispatch. Indexed speeds up those checks for standard Create blocks. Choose Normal if other mods interfere.",
+  "slopium.create_tick_bank.tooltip": "Normal checks every ticker. Batched shares checks within a tick. Early bypasses sleeping tickers before dispatch. Indexed speeds up those checks for standard Create blocks. Choose Normal if other mods interfere. With a stationary view, the queue jumps over sleeping entries. Select Indexed to compare.",
   "slopium.create_tick_distance": "Full update radius, blocks",
   "slopium.create_tick_interval": "Distant interval in ticks",
   "slopium.create_tick_interval.tooltip": "Run one client tick per interval past the protected radius. Closer bands may use shorter intervals.",
@@ -251,14 +250,15 @@
   "slopium.value.Dispatch.NORMAL": "Normal",
   "slopium.value.Dispatch.BATCH": "Batched",
   "slopium.value.Dispatch.EARLY": "Early",
+  "slopium.value.Dispatch.QUEUE": "Wake queue",
   "slopium.value.Dispatch.INDEXED": "Indexed",
   "slopium.city_cadence": "Distance bands",
   "slopium.city_cadence.tooltip": "Outside the protected radius updates slow down in steps at 24 and 48 blocks. For intervals above 10 these steps use 5, 10 and the configured interval with a two-tick grace period.",
   "slopium.group_bounds": "Group distance tests",
   "slopium.group_bounds.tooltip": "Speeds up distance checks on Sodium block entity lists. Each model bound is checked before skipping.",
   "slopium.spatial_culling": "Group Create visibility tests",
-  "slopium.spatial_culling.tooltip": "Tests cells of mechanisms before checking individual objects outside the camera. Can cost more if most are in view.",
+  "slopium.spatial_culling.tooltip": "Tests cells of mechanisms before checking individual objects outside the camera. Can cost more if most are in view. Window checks also reject groups by section.",
   "slopium.distant_geometry": "DH geometry culling",
   "slopium.distant_geometry.tooltip": "Skips invisible groups of faces in DH 3.3.3 and 3.5.0 with OpenGL and no shader pack. Camera culling also checks for a wall filling the view. Rejoin the world after enabling to include previously loaded meshes.",
-  "slopium.generator_unavailable": "Iris, Oculus or an external frame generator prevents Slopium frame generation in this installation. Its settings are hidden."
+  "slopium.generator_unavailable": "Generation pauses with active Iris shaders, Oculus, another generator or an incompatible framebuffer. Disable shader packs in Iris."
 }

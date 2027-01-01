@@ -10,12 +10,20 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 public final class CreateDistanceControl {
     private CreateDistanceControl() {}
     /** One snapshot per client BE pass. Never shared with the integrated server. */
-    private record Batch(net.minecraft.client.multiplayer.ClientLevel world, long tick,
+    record Batch(net.minecraft.client.multiplayer.ClientLevel world, long tick,
                          net.minecraft.world.phys.Vec3 eye, net.minecraft.world.phys.Vec3 player,
                          net.minecraft.core.BlockPos target, double radiusSq, boolean city,
                          int interval, int grace, boolean diagnostics, boolean direct, Column column) {}
 
     private static Batch current;
+    static Batch batch() { return current; }
+    static void skipped(int count) {
+        if(current.diagnostics) {
+            compactSkipped+=count;
+            bankSkipped+=count;
+            SlopiumStats.distanceCreateTicksSkipped+=count;
+        }
+    }
     private static BlockEntity approved;
     public static long earlyDeferrals, bankSkipped, cargoTicks;
     private static boolean bank;
@@ -100,7 +108,7 @@ public final class CreateDistanceControl {
 
     // Sable 2.0.5 and 2.0.7 inBounds(BlockPos) tests only the chunk X/Z. Reuse a
     // negative result within one BE pass, only with a verified column layout.
-    private static final class Column {
+    static final class Column {
         private int x = Integer.MIN_VALUE, z;
         private long section = Long.MIN_VALUE;
         private boolean distant;

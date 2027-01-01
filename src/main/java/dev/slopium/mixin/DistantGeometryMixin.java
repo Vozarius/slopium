@@ -48,11 +48,20 @@ abstract class DistantGeometryMixin {
                 || GL11C.glGetInteger(GL11C.GL_FRONT_FACE)!=GL11C.GL_CCW
                 || Math.min(Math.min(uCombinedMatrix,uEarthRadius),Math.min(uMircoOffset,uClipDistance))<0
                 || uViewWidth<0 || uViewHeight<0
-                || !(Math.abs(GL20C.glGetUniformf(p,uEarthRadius))<=1)
                 || !(Math.abs(GL20C.glGetUniformf(p,uMircoOffset))<=.011f)) return false;
+        float radius=GL20C.glGetUniformf(p,uEarthRadius);
+        if(Math.abs(radius)<=1) radius=0;
+        else {
+            if(!(radius>1) || DistantWall.backend()!=dev.slopium.compat.IntegrationPolicy.Terrain.WALL_AND_RECORDS) return false;
+            int offset=GL20C.glGetUniformLocation(p,"uWorldYOffset");
+            if(offset<0) return false;
+            // Box Y is unsigned with at most one block of water corner drop.
+            radius+=GL20C.glGetUniformf(p,offset)-4;
+            if(!(radius>0)) return false;
+        }
         GL20C.glGetUniformfv(p,uCombinedMatrix,slopium$matrix);
         return slopium$view.setup(slopium$matrix,GL20C.glGetUniformf(p,uClipDistance),
-            GL20C.glGetUniformf(p,uViewWidth),GL20C.glGetUniformf(p,uViewHeight));
+            GL20C.glGetUniformf(p,uViewWidth),GL20C.glGetUniformf(p,uViewHeight),radius);
     }
 
     @WrapOperation(method="render",at=@At(value="INVOKE",target="Lcom/seibel/distanthorizons/api/interfaces/override/rendering/IDhApiShaderProgram;setModelOffsetPos(Lcom/seibel/distanthorizons/api/objects/math/DhApiVec3f;)V"),require=0)

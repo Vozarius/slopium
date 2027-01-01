@@ -22,7 +22,7 @@ public final class FlywheelCullingIndex {
     private final RecheckQueue<Entry> due = new RecheckQueue<>();
     private Iterator<Entry> restoring;
     private final WindowPlane window = new WindowPlane();
-    private final ArrayList<Entry> dense = new ArrayList<>();
+    private final Map<BlockPos,ArrayList<Entry>> sections = new HashMap<>();
     private boolean windowChanged, directWindows;
     private int behindWindow;
     private net.minecraft.core.BlockPos focus;
@@ -45,6 +45,7 @@ public final class FlywheelCullingIndex {
         InstanceVisibility visibility;
         OwnedInstances owner;
         boolean alive=true, paused, supported, cameraDependent;
+        BlockPos section;
         int slot=-1;
         boolean window;
         long checked=-1, lastPass=-1;
@@ -88,7 +89,14 @@ public final class FlywheelCullingIndex {
             e.visual=visual; e.state=state; e.supported=true; supported++;
             due.add(e,0,RecheckQueue.Delay.NEW);
         }
-        if(e.supported) { e.targetColumn=column(e.block.getBlockPos()); e.slot=dense.size(); dense.add(e); }
+        if(e.supported) {
+            var pos=e.block.getBlockPos();
+            e.targetColumn=column(pos);
+            e.section=new BlockPos(pos.getX()&~15,pos.getY()&~15,pos.getZ()&~15);
+            var group=sections.computeIfAbsent(e.section,k->new ArrayList<>());
+            e.slot=group.size();
+            group.add(e);
+        }
         entries.put(stored,e);
         if(SlopiumConfig.get().diagnostics) {
             SlopiumStats.flywheelRegistered++;
@@ -100,7 +108,9 @@ public final class FlywheelCullingIndex {
         Entry e=entries.remove(stored);
         if(e==null) return;
         if(e.slot>=0) {
+            var dense=sections.get(e.section);
             var tail=dense.removeLast();
+            if(dense.isEmpty()) sections.remove(e.section);
             if(tail!=e) { dense.set(e.slot,tail); tail.slot=e.slot; }
         }
         setWindow(e,false);
@@ -268,7 +278,7 @@ public final class FlywheelCullingIndex {
                 Change change=changes.poll();
                 if(change.visual==null) {
                     for(var key:entries.keySet())OwnedInstances.remove(key);
-                    entries.clear();byBlock.clear();altered.clear();due.clear();dense.clear();behindWindow=supported=0;
+                    entries.clear();byBlock.clear();altered.clear();due.clear();sections.clear();behindWindow=supported=0;
                 } else if(change.add) register(change.visual); else unregister(change.visual);
             }
             if(!active) return;
@@ -285,14 +295,18 @@ public final class FlywheelCullingIndex {
             // New camera-side window proofs bypass the 20-frame background queue.
             // No ray per visual. Entries retain their normal refresh slots.
             if(window.active() && (moved||windowChanged)) {
-                for(int i=0;i<dense.size();i++) {
-                    Entry e=dense.get(i);
-                    // The reveal pass already projected every altered visual for this view.
-                    if(e.lastPass==pass || e.block.getLevel()!=mc.level || !window.candidate(e.block.getBlockPos())) continue;
-                    if(c.diagnostics) SlopiumStats.windowChecks++;
-                    // A missed window projection is not a reason to run the full
-                    // owner/animation path or queue another ray outside its budget.
-                    evaluate(e,c,frame,false,true);
+                for(var group:sections.entrySet()) {
+                    if(c.spatialCulling && !window.intersectsSection(group.getKey())) continue;
+                    var dense=group.getValue();
+                    for(int i=0;i<dense.size();i++) {
+                        Entry e=dense.get(i);
+                        // The reveal pass already projected every altered visual for this view.
+                        if(e.lastPass==pass || e.block.getLevel()!=mc.level || !window.candidate(e.block.getBlockPos())) continue;
+                        if(c.diagnostics) SlopiumStats.windowChecks++;
+                        // A missed window projection is not a reason to run the full
+                        // owner/animation path or queue another ray outside its budget.
+                        evaluate(e,c,frame,false,true);
+                    }
                 }
             }
             if(directWindows && !window.active()) return;

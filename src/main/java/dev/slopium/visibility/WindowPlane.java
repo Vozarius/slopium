@@ -90,6 +90,16 @@ final class WindowPlane {
         return changed;
     }
 
+    // Bound the projection of all block centres before following visual pointers.
+    // Clamping depth to the far side of the window keeps the projection finite.
+    boolean intersectsSection(BlockPos p) {
+        double a=(axis==0?p.getX():axis==1?p.getY():p.getZ())+.5-d;
+        double b=a+15;
+        return WindowSection.intersects(a,b,
+                (axis==0?p.getY():axis==1?p.getZ():p.getX())+.5-u,
+                (axis==0?p.getZ():axis==1?p.getX():p.getY())+.5-v,ed,eu,ev);
+    }
+
     boolean candidate(BlockPos p) {
         double depth=(axis==0?p.getX():axis==1?p.getY():p.getZ())+.5-d;
         if (depth*ed>=0 || Math.abs(ed)<.06 || Math.abs(depth-ed)>128) return false;

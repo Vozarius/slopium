@@ -13,7 +13,11 @@ final class CityTrial {
     private static final org.slf4j.Logger LOG=LogUtils.getLogger();
     private record View(String name,double x,double y,double z,float yaw,float pitch) {}
     private final String trial=System.getProperty("slopium.cityTrial","release");
-    private final View[] views=!trial.equals("draws") ? new View[]{
+    private final View[] views=(trial.equals("warehouse") || trial.equals("queue41")) ? new View[]{new View("close",5792.5,88,-3759.5,-90,0),new View("near",5794.5,88,-3759.5,-90,0)} : trial.equals("room40") ? new View[]{
+        new View("close",5792.5,88,-3759.5,-90,0),
+        new View("near",5794.5,88,-3759.5,-90,0),
+        new View("street",5782.5,87,-3787.5,0,-12)
+    } : !trial.equals("draws") ? new View[]{
         new View("street",5782.5,87,-3787.5,0,-12),
         new View("close",5792.5,88,-3759.5,-90,0),
         new View("workshop",5853.5,91,-3654.5,180,17),
@@ -31,7 +35,9 @@ final class CityTrial {
     private int window;
     private int[] schedule(int phase) {
         return switch(trial) {
-            case "dh" -> phase%2==0 ? new int[]{0,1,1,0,1,0,0,1} : new int[]{1,0,0,1,0,1,1,0};
+            case "dh","room40" -> phase%2==0 ? new int[]{0,1,1,0,1,0,0,1} : new int[]{1,0,0,1,0,1,1,0};
+            case "queue41" -> new int[]{0,2,2,0,2,0,0,2};
+            case "warehouse" -> new int[]{1,1,1,1};
             case "draws", "release" -> new int[]{1};
             default -> throw new AssertionError(trial);
         };
@@ -46,8 +52,18 @@ final class CityTrial {
         var type=Class.forName("dev.slopium.client.SlopiumConfig");
         type.getField("distantGeometry").setBoolean(type.getMethod("get").invoke(null),on);
     }
+    private long jumped;
+    private static long jumps() throws Exception {
+        return Class.forName("dev.slopium.visibility.TickIndex").getField("jumped").getLong(null);
+    }
     private void configureWindow() throws Exception {
-        if(trial.equals("dh")) geometry(tests[phase][window]==1);
+        if(trial.equals("queue41")) {
+            int id=tests[phase][window];
+            var type=Class.forName("dev.slopium.client.SlopiumConfig");
+            var cfg=type.getMethod("get").invoke(null);
+            type.getField("wakeQueue").setBoolean(cfg,(id&2)!=0);
+        }
+        if(trial.equals("dh") || trial.equals("room40")) geometry(tests[phase][window]==1);
     }
 
     void open(Minecraft mc) {
@@ -98,7 +114,23 @@ final class CityTrial {
                 ClientCommandHandler.getSource())!=1) throw new AssertionError(action);
     }
 
+    private long generationStart;
+    private static void generator(String mode) throws Exception {
+        var type=Class.forName("dev.slopium.client.SlopiumConfig");
+        var field=type.getField("frameGenerationMode");
+        field.set(type.getMethod("get").invoke(null),field.getType().getField(mode).get(null));
+    }
     void frame(Minecraft mc,long id) throws Exception {
+        if(generationStart!=0) {
+            if(System.nanoTime()-generationStart>8_000_000_000L) {
+                var fg=Class.forName("dev.slopium.framegen.FrameGeneration");
+                LOG.info("CITY generator {} frames={}",fg.getMethod("status").invoke(null),fg.getField("generatedFrames").getLong(null));
+                generator("OFF");
+                generationStart=0;
+                mc.stop();
+            }
+            return;
+        }
         if(done||!sent||mc.level==null||mc.player==null||mc.getOverlay()!=null||mc.screen!=null)return;
         var v=views[phase];
         if(mc.player.distanceToSqr(v.x,v.y,v.z)>.1)return;
@@ -126,6 +158,7 @@ final class CityTrial {
         if(now-arrived<(window==0?16:2)*1_000_000_000L)return;
         if(start==0) {
             command("mark");
+            if(trial.equals("queue41")) jumped=jumps();
             startedQuads=counter("submitted");startedSkipped=counter("omitted");
             FactoryBenchmark.cityDraws(trial.equals("draws"),1);
             CityGpu.start();
@@ -140,6 +173,7 @@ final class CityTrial {
         LOG.info("CITY result {} {} {} fps={} p95={} within60={}%",id,v.name,tests[phase][window],
             sorted.length*1e9/(now-start),sorted[(int)(.95*sorted.length)],
             Arrays.stream(sorted).filter(t->t<=1000./60).count()*100./sorted.length);
+        if(trial.equals("queue41")) LOG.info("CITY jumped/frame={}",(jumps()-jumped)/sorted.length);
         LOG.info("CITY quads/frame={} omitted/frame={}",(counter("submitted")-startedQuads)/sorted.length,
             (counter("omitted")-startedSkipped)/sorted.length);
         String out="factory-"+id+"-"+(phase*tests[phase].length+window);
@@ -150,11 +184,14 @@ final class CityTrial {
             configureWindow(); arrived=System.nanoTime(); return;
         }
         window=0;
-        if(trial.equals("dh")) geometry(true);
+        if(trial.equals("dh") || trial.equals("room40")) geometry(true);
         if(++phase==views.length) {
             done=true;
             command("stop");
-            mc.stop();
+            if(trial.equals("queue41")) {
+                generator("SIMPLE");
+                generationStart=System.nanoTime();
+            } else mc.stop();
         }
         times.clear();sent=ready=false;arrived=start=0;
     }

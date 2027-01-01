@@ -52,7 +52,7 @@ public final class SlopiumSmoke {
         pageCount = options.pages().size();
         shaderTest=Slopium.loaded("iris");
         pageIndex = shaderTest ? 0 : pageCount - 1;
-        if (pageCount != (shaderTest ? 6 : Slopium.loaded("create") ? 7 : Slopium.loaded("flywheel") ? 5 : 4))
+        if (pageCount != (Slopium.loaded("create") ? 7 : Slopium.loaded("flywheel") ? 5 : 4))
             throw new IllegalStateException("Missing Slopium pages");
         if (shaderTest) {
             try {
@@ -155,7 +155,7 @@ public final class SlopiumSmoke {
             return;
         }
         if(capturedPages==0&&pageIndex==pageCount-1)SmokeNumberRouting.run();
-        Screenshot.grab(client.gameDirectory, "beta38-"+shotId+"-"+capturedPages+".png", client.getMainRenderTarget(), message -> {
+        Screenshot.grab(client.gameDirectory, "slopium-"+shotId+"-"+capturedPages+".png", client.getMainRenderTarget(), message -> {
             LogUtils.getLogger().info("SLOPIUM_SMOKE: screenshot saved; success");
             client.execute(() -> {
                 if (shaderTest) {

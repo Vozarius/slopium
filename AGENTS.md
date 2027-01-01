@@ -11,3 +11,9 @@
 - Do not infer in-game correctness or an FPS gain from compilation, unit tests, counters or generated FPS. Use controlled scene-specific A/B tests and separate real FPS, presented FPS, GPU time and input latency. Current A/B numbers are historical; 60 FPS in the user's factory and 400 FPS outside it remain unverified.
 - On Windows use Java 21, PowerShell 7, CMake, Visual Studio C++ tools and the pinned FidelityFX files. `gradlew.bat test --rerun --offline` executes tests only if Gradle and the native SDK are already cached. `gradlew clean` deletes `build/fsr-sdk` and test evidence; avoid it unless necessary and ensure dependencies can be restored. Details: [native/README.md](native/README.md).
 - Before trusting the analyzer or GPU fallback, read the open code-path risks in the handoff and test the actual backend and settings of each trial. Existing smoke tests and screenshots do not prove every frame or modded material is correct.
+
+## Release and settings checks
+
+- Preserve frame generation, including Simple, FSR, the parallel presenter and their settings. Check the page and actual compatibility gates before every release. Explain an unavailable mode in the UI. Benchmark real FPS with generation off.
+- Bump the mod version for every beta. Verify both JAR names, NeoForge metadata and the version displayed by Sodium in Russian and English against the same version source.
+- Every user-facing feature must be configurable in Slopium's settings. Keep controls tied to functioning code, with clear dependencies and no redundant profiles, obsolete switches or conflicting options. Keep only features with demonstrated utility. Retain performance changes only after controlled measurements and visual checks.

@@ -119,7 +119,7 @@ public final class FrameGeneration {
         String blocked=c.frameGenerationMode==FrameGenerationMode.OFF?"off":
             mc.screen!=null?"paused (menu)":mc.getOverlay()!=null?"paused (loading overlay)":
             mc.isPaused()?"paused (game)":mc.level==null?"paused (no world)":!mc.isWindowActive()?"paused (window focus)":
-            Slopium.loaded("iris")||Slopium.loaded("oculus")?"shader integration unsupported":
+            !dev.slopium.compat.ShaderGuard.safe()?"shader integration unsupported":
             conflictingGenerator()?net.minecraft.network.chat.Component.translatable("slopium.frame_generation.conflict").getString():
             mc.options.graphicsMode().get()==GraphicsStatus.FABULOUS?"Fabulous unsupported":
             glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING)!=main.frameBufferId?"custom framebuffer unsupported":null;
@@ -272,7 +272,7 @@ public final class FrameGeneration {
         return active&&c.frameGenerationFastPath&&c.frameGenerationMode==mode&&mode!=FrameGenerationMode.OFF
             &&revision==Slopium.configRevision()&&fastFailedRevision!=revision&&current!=null&&previousVp!=null
             &&mc.level==world&&mc.player!=null&&mc.screen==null&&mc.getOverlay()==null&&!mc.isPaused()&&mc.isWindowActive()
-            &&mc.options.graphicsMode().get()!=GraphicsStatus.FABULOUS&&!Slopium.loaded("iris")&&!Slopium.loaded("oculus")
+            &&mc.options.graphicsMode().get()!=GraphicsStatus.FABULOUS&&dev.slopium.compat.ShaderGuard.safe()
             &&current.width==main.width&&current.height==main.height&&!SCHEDULE.probeDue(now)&&!SCHEDULE.due(now)
             &&CADENCE.multiplier()==phases(c)&&(!c.frameGenerationAmortize||amortizing());
     }

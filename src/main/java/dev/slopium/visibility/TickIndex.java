@@ -21,6 +21,84 @@ public final class TickIndex {
     private final int[] intervals;
     private int index = -1, used;
     private Object candidate;
+    private final WakeQueue sleeping=new WakeQueue();
+    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet columns=new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+    private CreateDistanceControl.Batch previous;
+    private TickerList<TickingBlockEntity> source;
+    private int changes;
+    private long replacements,selection;
+    private boolean jumping;
+    public static long jumped;
+
+    private boolean unchanged(TickerList<TickingBlockEntity> list) {
+        return source==list && list.tracked() && list.changes()==changes && list.replacements()==replacements
+            && selection==ProcessedBlocks.revision() && !SableGuard.failed();
+    }
+
+    private boolean reusable(CreateDistanceControl.Batch b) {
+        var a=previous;
+        if(a==null || a.world()!=b.world() || a.tick()+1!=b.tick() || a.city()!=b.city()
+                || a.interval()!=b.interval() || a.radiusSq()!=b.radiusSq()
+                || !a.eye().equals(b.eye()) || !a.player().equals(b.player())
+                || !java.util.Objects.equals(a.target(),b.target())) return false;
+        var it=columns.iterator();
+        while(it.hasNext()) {
+            long key=it.nextLong();
+            if(b.column().protects(b.world(), BlockPos.getX(key),0,BlockPos.getZ(key))) return false;
+        }
+        return true;
+    }
+
+    public java.util.Iterator<TickingBlockEntity> cursor(TickerList<TickingBlockEntity> list) {
+        var b=CreateDistanceControl.batch();
+        if(!unchanged(list) || !reusable(b)) { sleeping.reset(); columns.clear(); }
+        else sleeping.advance(b.tick());
+        source=list;
+        changes=list.changes();
+        replacements=list.replacements();
+        selection=ProcessedBlocks.revision();
+        previous=b;
+        jumping=true;
+        return new java.util.Iterator<>() {
+            int cursor;
+            boolean removable;
+            public boolean hasNext() {
+                while(cursor<list.size()) {
+                    if(jumping && !unchanged(list)) jumping=false;
+                    if(jumping) {
+                        int next=sleeping.next(cursor);
+                        if(next>cursor) {
+                            jumped+=next-cursor;
+                            CreateDistanceControl.skipped(next-cursor);
+                            cursor=next;
+                            index=cursor-1;
+                            continue;
+                        }
+                    }
+                    if(index==cursor || !asleep(list.get(cursor))) return true;
+                    if(jumping && intervals[index]<0) {
+                        sleeping.sleep(index,b.tick(),ends[index]);
+                        if(dev.slopium.client.Slopium.sableAvailable())
+                            columns.add(packed[index] & BlockPos.asLong(-16,0,-16));
+                    }
+                    cursor++;
+                }
+                return false;
+            }
+            public TickingBlockEntity next() {
+                if(!hasNext()) throw new java.util.NoSuchElementException();
+                removable=true;
+                return list.get(cursor++);
+            }
+            public void remove() {
+                if(!removable) throw new IllegalStateException();
+                removable=false;
+                jumping=false;
+                list.remove(--cursor);
+                index=cursor-1;
+            }
+        };
+    }
 
     TickIndex(int size) {
         wrappers = new Object[size];
@@ -39,6 +117,7 @@ public final class TickIndex {
         int n = Math.min(size, LIMIT);
         if (current == null || current.wrappers.length < n)
             current = new TickIndex(Math.min(LIMIT, Math.max(256, n + n / 4)));
+        current.jumping=false;
         current.index = -1;
         return current;
     }
@@ -48,6 +127,7 @@ public final class TickIndex {
     static void finish() {
         if (current == null) return;
         var t = current;
+        if(!t.jumping) t.previous=null;
         t.candidate = null;
         int from = Math.min(t.index + 1,t.wrappers.length);
         if (from < t.used) {
@@ -84,6 +164,7 @@ public final class TickIndex {
     }
 
     private void drop(int i) {
+        sleeping.cancel(i);
         gates[i] = null;
         owners[i] = null;
         wrappers[i] = states[i] = null;

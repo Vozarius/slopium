@@ -121,14 +121,18 @@ public final class DistantMesh {
     public static final class View {
         private float eyeX,eyeY,eyeZ,clipSq;
         private Object stamp;
-        private float lastWidth,lastHeight,lastClip;
+        private float lastWidth,lastHeight,lastClip, minRadius;
         private final float[] lastMatrix=new float[16];
         private final Matrix4f matrix=new Matrix4f();
         private final Vector4f eye=new Vector4f();
         private final org.joml.FrustumIntersection frustum=new org.joml.FrustumIntersection();
         public boolean setup(float[] m,float clip,float width,float height) {
+            return setup(m,clip,width,height,0);
+        }
+        public boolean setup(float[] m,float clip,float width,float height,float radius) {
+            if(radius!=0 && !(radius>=4096 && radius<=8_000_000)) return false;
             if(!(width>=32 && height>=32 && clip>=0 && clip<32768)) return false;
-            if(stamp!=null && lastWidth==width && lastHeight==height && lastClip==clip &&
+            if(stamp!=null && minRadius==radius && lastWidth==width && lastHeight==height && lastClip==clip &&
                     java.util.Arrays.equals(m,lastMatrix)) return true;
             matrix.set(m);
             float det=m[3]*(m[4]*m[9]-m[8]*m[5])+m[7]*(m[8]*m[1]-m[0]*m[9])+m[11]*(m[0]*m[5]-m[4]*m[1]);
@@ -142,13 +146,25 @@ public final class DistantMesh {
             frustum.set(matrix.set(m).scaleLocal(width/(width+6),height/(height+6),1));
             clipSq=Math.max(0,clip-1)*Math.max(0,clip-1);
             System.arraycopy(m,0,lastMatrix,0,16);
-            lastWidth=width; lastHeight=height; lastClip=clip;
+            lastWidth=width; lastHeight=height; lastClip=clip; minRadius=radius;
             stamp=new Object();
             return true;
         }
 
         boolean reject(float x,float y,float z,float X,float Y,float Z,int face) {
             float dx=Math.max(Math.abs(x),Math.abs(X)),dy=Math.max(Math.abs(y),Math.abs(Y)),dz=Math.max(Math.abs(z),Math.abs(Z));
+            if(minRadius>0) {
+                // DH bends each vertex by phi=d/R. For positive R the drop is
+                // <= d²/(2R), and |1-sinc(phi)| <= phi²/6. Include micro offsets,
+                // float trig error and water. Flat winding/clip tests don't apply.
+                double d2=(dx+1.)*(dx+1.)+(dz+1.)*(dz+1.);
+                double phi2=d2/((double)minRadius*minRadius);
+                if(phi2>1) return false;
+                float drop=(float)(d2/(2*minRadius));
+                float pad=2+minRadius*0.000002f;
+                float ax=2+(float)((dx+1)*phi2/6), az=2+(float)((dz+1)*phi2/6);
+                return !frustum.testAab(x-ax,y-drop-pad,z-az,X+ax,Y+pad,Z+az);
+            }
             if(dx*dx+dy*dy+dz*dz<clipSq) return true;
             float margin=1+.003f*Math.max(dx,Math.max(dy,dz));
             if(switch(face) {

@@ -27,7 +27,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
         boolean sableLight = createLight && Slopium.loaded("sable") && classPresent("top.leonx.dynlight.sodium.sable.SableDynLightSource");
 
         var mod = builder.registerOwnModOptions()
-            .setVersion(text("version").getString())
+            .setVersion(net.neoforged.fml.ModList.get().getModContainerById("slopium").orElseThrow().getModInfo().getVersion().toString())
             .setNonTintedIcon(id("textures/gui/logo.png"))
             .setColorTheme(builder.createColorTheme().setBaseThemeRGB(0x72c7a6));
 
@@ -131,8 +131,6 @@ public final class SlopiumOptions implements ConfigEntryPoint {
                     .addOption(integer(builder, "be_render_distance", v -> c.blockEntityRenderDistance = v, () -> c.blockEntityRenderDistance, defaults.blockEntityRenderDistance, 0, 512, 1))
                     .addOption(bool(builder, "texture_interpolation", v -> c.disableTextureInterpolation = v, () -> c.disableTextureInterpolation, defaults.disableTextureInterpolation, true))
                     .addOption(bool(builder, "disable_ambient", v -> c.disableAmbientEffects = v, () -> c.disableAmbientEffects, defaults.disableAmbientEffects, true))));
-        // Iris, Oculus and stand-alone frame generators prevent both presenters from running.
-        if (shaderLoader || dev.slopium.framegen.FrameGeneration.conflictingGenerator()) return;
         mod.addPage(builder.createOptionPage().setName(text("page.frame_generation"))
                 .addOptionGroup(builder.createOptionGroup().setName(text("group.frame_generation"))
                     .addOption(mode(builder,"frame_generation_mode",FrameGenerationMode.class,v->c.frameGenerationMode=v,()->c.frameGenerationMode,FrameGenerationMode.OFF,true))
@@ -159,14 +157,15 @@ public final class SlopiumOptions implements ConfigEntryPoint {
     }
 
     // One control owns each pair/set of legacy flags; saved alpha configurations remain readable.
-    private enum Dispatch { NORMAL, BATCH, EARLY, INDEXED }
+    private enum Dispatch { NORMAL, BATCH, EARLY, INDEXED, QUEUE }
     private static Dispatch dispatch(SlopiumConfig c) {
-        if (c.tickerBank) return c.linearTicks ? Dispatch.INDEXED : Dispatch.EARLY;
+        if (c.tickerBank) return c.linearTicks ? (c.wakeQueue ? Dispatch.QUEUE : Dispatch.INDEXED) : Dispatch.EARLY;
         return c.batchCreateTicks ? Dispatch.BATCH : Dispatch.NORMAL;
     }
     private static void setDispatch(SlopiumConfig c, Dispatch value) {
-        c.tickerBank = value == Dispatch.EARLY || value == Dispatch.INDEXED;
-        c.linearTicks = value == Dispatch.INDEXED;
+        c.wakeQueue = value == Dispatch.QUEUE;
+        c.linearTicks = value == Dispatch.INDEXED || c.wakeQueue;
+        c.tickerBank = value == Dispatch.EARLY || c.linearTicks;
         c.batchCreateTicks = value != Dispatch.NORMAL;
     }
 
@@ -315,7 +314,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
     }
     private static Component tooltip(String key) {
         var result = text(key + ".tooltip").copy();
-        if(key.equals("enabled") && (Slopium.loaded("iris") || Slopium.loaded("oculus") || dev.slopium.framegen.FrameGeneration.conflictingGenerator()))
+        if(key.equals("frame_generation_mode"))
             result.append("\n\n").append(text("generator_unavailable"));
         String parent = PARENTS.get(key), fullCut = override(key);
         if (parent != null) result.append(Component.translatable("slopium.hint.parent", text(parent)));

@@ -15,6 +15,13 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(Level.class)
 abstract class LevelTickerBankMixin {
+    @com.llamalad7.mixinextras.injector.ModifyExpressionValue(method="<init>",require=0,
+        at=@At(value="INVOKE",ordinal=0,target="Lcom/google/common/collect/Lists;newArrayList()Ljava/util/ArrayList;"))
+    private java.util.ArrayList<?> slopium$watch(java.util.ArrayList<?> original) {
+        return (Object)this instanceof ClientLevel && original.getClass()==java.util.ArrayList.class && original.isEmpty()
+                ? new dev.slopium.visibility.TickerList<>() : original;
+    }
+
     @WrapOperation(method="tickBlockEntities", require=0, at=@At(value="INVOKE",
         target="Ljava/util/List;iterator()Ljava/util/Iterator;"))
     private Iterator<TickingBlockEntity> slopium$ready(List<TickingBlockEntity> list,
@@ -23,8 +30,13 @@ abstract class LevelTickerBankMixin {
         if(!((Object)this instanceof ClientLevel world) || !dev.slopium.client.Slopium.createAvailable()
                 || !CreateDistanceControl.bankActive(world)
                 || !world.tickRateManager().runsNormally()) return it;
-        if (dev.slopium.client.SlopiumConfig.get().linearTicks)
-            return new TickCursor<>(it, dev.slopium.visibility.TickIndex.begin(list.size())::asleep);
+        if (dev.slopium.client.SlopiumConfig.get().linearTicks) {
+            var index=dev.slopium.visibility.TickIndex.begin(list.size());
+            if(list instanceof dev.slopium.visibility.TickerList<TickingBlockEntity> tracked && tracked.tracked()
+                    && dev.slopium.client.SlopiumConfig.get().wakeQueue)
+                return index.cursor(tracked);
+            return new TickCursor<>(it,index::asleep);
+        }
         return new TickCursor<>(it, t->t instanceof ScheduledTicker scheduled && scheduled.slopium$asleep());
     }
 }

@@ -19,6 +19,7 @@ public final class SlopiumConfig {
     public volatile boolean distantGeometry = true;
     public boolean groupBounds;
     public boolean linearTicks;
+    public boolean wakeQueue;
     public volatile boolean enabled = true;
     public volatile boolean nvidiumTerrain = true;
     public volatile dev.slopium.framegen.FrameGenerationMode frameGenerationMode = dev.slopium.framegen.FrameGenerationMode.OFF;

@@ -14,7 +14,12 @@ from compare_telemetry import summarize
 
 
 def results(log, archive, root, individual=False):
-    windows = re.findall(r"CITY result (\d+) (\w+) (\w+) fps=", log.read_text(errors="replace"))
+    text = log.read_text(errors="replace")
+    windows = re.findall(r"CITY result (\d+) (\w+) (\w+) fps=", text)
+    segments = [list(map(int, row)) for row in re.findall(
+        r"CITY GPU samples=(\d+) upload/depth\+cull/solid/OIT us=\[(\d+), (\d+), (\d+), (\d+)\]", text)]
+    if segments and (len(segments) != len(windows) or not all(row[0] for row in segments)):
+        raise ValueError("Incomplete Flywheel GPU samples")
     marks, frames, scenes = [], [], []
     rows = defaultdict(dict)
     with zipfile.ZipFile(archive) as z:
@@ -31,6 +36,8 @@ def results(log, archive, root, individual=False):
                 marks.append(int(r[0]))
             elif kind == "scene":
                 scenes.append(r)
+            elif kind == "dhSettings" and json.loads(r[1]) != info["distantHorizons"]:
+                raise ValueError("LOD settings changed during trial")
             elif kind in {"work", "gpu", "gpuStages", "gpuDraw", "pipeline", "cost", "paths", "walls", "bank", "distant"}:
                 rows[kind][r[0]] = r
     if not windows or len(marks) != len(windows) or not scenes:
@@ -48,21 +55,27 @@ def results(log, archive, root, individual=False):
         fs = [f for f in frames if a < int(f[0]) < b]
         if not fs or any(f[6:9] != ["false","false","true"] or int(f[13]) != 0 for f in fs):
             raise ValueError(f"Unusable window {i}")
-        groups[name, mode, i if individual else None].append((times,fs))
+        groups[name, mode, i if individual else None].append((times,fs,i))
     for (name, mode, window), runs in groups.items():
-        times = [t for run, _ in runs for t in run]
-        fs = [f for _, run in runs for f in run]
+        times = [t for run, _, _ in runs for t in run]
+        fs = [f for _, run, _ in runs for f in run]
+        stages = {}
+        if segments:
+            samples = [segments[i] for _,_,i in runs]
+            for col, key in enumerate(("before_depth", "depth_cull", "solid", "oit"), 1):
+                stages[f"fw_{key}_ms"] = round(sum(s[0]*s[col] for s in samples)/sum(s[0] for s in samples)/1000,3)
         metrics = summarize(fs, rows)
         q = statistics.quantiles(times,n=100,method="inclusive")
         yield dict(view=name,variant=mode,window=window,runs=len(runs),frames=len(times),
                    fps=round(1000/statistics.mean(times),2),
-                   by_run="/".join(f"{1000/statistics.mean(t):.2f}" for t,_ in runs),
+                   by_run="/".join(f"{1000/statistics.mean(t):.2f}" for t,_,_ in runs),
+                   **stages,
                    p50=round(q[49],2),p95=round(q[94],2),p99=round(q[98],2),worst=round(max(times),2),
                    within60=round(100*sum(t*60<=1000 for t in times)/len(times),2),
                    **{k:metrics[k] for k in ("ms_per_tick","be_per_tick_ms","particle_tick_ms","render_ms",
                           "be_ms","paths_ms","gpu_flywheel_ms","gpu_dh_ms","dh_cpu_ms","gpu_span_ms",
                           "dh_tested_quads","dh_omitted_quads","tracked_visuals","swap_ms","pool_ms",
-                          "flywheel_sync_ms","flywheel_render_ms","skipped_dh_draws_per_frame")})
+                          "flywheel_sync_ms","flywheel_render_ms","skipped_dh_draws_per_frame","bank_per_tick","compact_per_tick")})
 
 
 if __name__ == "__main__":

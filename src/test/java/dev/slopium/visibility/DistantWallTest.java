@@ -5,6 +5,33 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DistantWallTest {
+    @Test void sideWallsMustCoverTheSpaceAllTheWayToTheCamera() {
+        var inv=projection().invert();
+        var eye=new net.minecraft.world.phys.Vec3(-.5,-.5,-.5);
+        for(int dir:new int[]{-1,1}) {
+            int wall=dir>0?4:-5;
+            WallSlice.Blocks room=(axis,d,u,v)->u==-3 || u==1 || (d==wall && u>-3 && u<1);
+            assertTrue(WallSlice.covered(inv,eye,0,wall,-6,-3,6,3,room));
+            for(int depth=Math.min(-1,wall);depth<=Math.max(-1,wall);depth++) {
+                int gap=depth;
+                assertFalse(WallSlice.covered(inv,eye,0,wall,-6,-3,6,3,
+                    (a,d,u,v)->room.solid(a,d,u,v) && !(u==1 && d==gap && v==0)));
+            }
+        }
+        assertFalse(WallSlice.covered(new Matrix4f().zero(),eye,1,7,-4,-4,4,4,(a,d,u,v)->true));
+        assertFalse(WallSlice.covered(inv,eye,1,7,-15,-15,15,15,(a,d,u,v)->true));
+    }
+
+    @Test void ceilingClosesOnlyTheRowsItActuallyCovers() {
+        var inv=projection().invert();
+        var eye=new net.minecraft.world.phys.Vec3(.5,1.5,.5);
+        WallSlice.Blocks room=(axis,d,x,y)->y==3 || d==-4 && y<3;
+        assertTrue(WallSlice.covered(inv,eye,2,-4,-7,-4,7,6,room));
+        assertFalse(WallSlice.covered(inv,eye,2,-4,-7,-4,7,6,
+                (a,d,x,y)->room.solid(a,d,x,y) && !(x==0 && y==3 && d==-2)));
+        assertFalse(WallSlice.covered(inv,eye,2,-4,-7,-4,7,6,
+                (a,d,x,y)->room.solid(a,d,x,y) && !(x==-3 && y==1 && d==-4)));
+    }
     private static Matrix4f projection() {
         return new Matrix4f().perspective((float)Math.toRadians(90), 1.5f, .05f, 500);
     }

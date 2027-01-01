@@ -1,6 +1,5 @@
 package dev.slopium.visibility;
 
-import dev.slopium.client.Slopium;
 import dev.slopium.compat.IntegrationPolicy;
 import dev.slopium.client.SlopiumConfig;
 import net.minecraft.client.Minecraft;
@@ -12,7 +11,6 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 
-import java.lang.reflect.Method;
 
 /** Conservative near-wall proof for the distant terrain draw only. */
 public final class DistantWall {
@@ -24,7 +22,7 @@ public final class DistantWall {
     public static boolean skip() {
         var c=SlopiumConfig.get();
         if(!c.enabled || !c.cameraCulling || !c.distantGeometry || !VisibilityPool.cameraReady()
-                || !Minecraft.getInstance().isSameThread() || !Shaders.safe()) return false;
+                || !Minecraft.getInstance().isSameThread() || !safeShaders()) return false;
         long camera=VisibilityPool.cameraRevision(), geometry=WallOcclusion.epoch();
         if(camera!=revision || geometry!=epoch) {
             revision=camera;
@@ -44,27 +42,12 @@ public final class DistantWall {
 
     public static boolean supported() { return backend() != IntegrationPolicy.Terrain.OFF; }
 
-    public static boolean safeShaders() { return Shaders.safe(); }
+    private static final class Backend {
+        static final boolean SUPPORTED=supported();
+    }
 
-    private static final class Shaders {
-        private static Object iris;
-        private static Method pack, shadow;
-        private static boolean unsupported;
-        static {
-            unsupported=!supported() || Slopium.loaded("oculus") || Slopium.loaded("immersive_portals");
-            if(Slopium.loaded("iris")) try {
-                var api=Class.forName("net.irisshaders.iris.api.v0.IrisApi");
-                iris=api.getMethod("getInstance").invoke(null);
-                pack=api.getMethod("isShaderPackInUse");
-                shadow=api.getMethod("isRenderingShadowPass");
-                if(iris==null) unsupported=true;
-            } catch(ReflectiveOperationException | LinkageError failure) { unsupported=true; }
-        }
-        static boolean safe() {
-            if(unsupported) return false;
-            try { return iris==null || !(boolean)pack.invoke(iris) && !(boolean)shadow.invoke(iris); }
-            catch(ReflectiveOperationException | LinkageError failure) { unsupported=true; return false; }
-        }
+    public static boolean safeShaders() {
+        return Backend.SUPPORTED && dev.slopium.compat.ShaderGuard.safe();
     }
 
     static boolean covered(Matrix4fc view, Matrix4fc projection, Vec3 eye) {
@@ -78,7 +61,9 @@ public final class DistantWall {
         int axis=forward.maxComponent(), sign=forward.get(axis)>0 ? 1 : -1;
         double depth=component(eye,axis);
         int start=(int)Math.floor(depth);
-        for(int i=1;i<=4;i++) {
+        int reach=8;
+        int width=22;
+        for(int i=1;i<=reach;i++) {
             int cell=start+sign*i;
             int u=(axis+1)%3, v=(axis+2)%3;
             var center=at(axis,cell,(int)Math.floor(component(eye,u)),(int)Math.floor(component(eye,v)));
@@ -92,10 +77,15 @@ public final class DistantWall {
             double x=component(eye,u), y=component(eye,v);
             int minX=(int)Math.floor(x+rect[0]-.01), maxX=(int)Math.floor(x+rect[2]+.01);
             int minY=(int)Math.floor(y+rect[1]-.01), maxY=(int)Math.floor(y+rect[3]+.01);
-            if(maxX-minX>10 || maxY-minY>10) continue;
+            if(maxX-minX>width || maxY-minY>width) continue;
             boolean ok=true;
             for(int j=minY;j<=maxY && ok;j++)
                 for(int k=minX;k<=maxX;k++) if(!solid(level,at(axis,cell,k,j))) { ok=false; break; }
+            if(!ok) {
+                var test=new BlockPos.MutableBlockPos();
+                ok=WallSlice.covered(inv,eye,axis,cell,minX,minY,maxX,maxY,
+                        (a,d,s,t)->solid(level,a==0?test.set(d,s,t):a==1?test.set(t,d,s):test.set(s,t,d)));
+            }
             if(ok) return true;
         }
         return false;
@@ -128,9 +118,12 @@ public final class DistantWall {
     private static boolean solid(net.minecraft.client.multiplayer.ClientLevel world, BlockPos p) {
         if(!world.hasChunkAt(p) || SableGuard.protects(world,p)) return false;
         var state=world.getBlockState(p);
-        return state.getRenderShape()==RenderShape.MODEL && !state.hasBlockEntity()
-            && state.isSolidRender(world,p) && state.getFluidState().isEmpty()
-            && BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace().equals("minecraft")
-            && net.minecraft.world.level.block.Block.isShapeFullBlock(state.getShape(world,p));
+        if(state.getRenderShape()!=RenderShape.MODEL || state.hasBlockEntity()
+                || !state.isSolidRender(world,p) || !state.getFluidState().isEmpty()
+                || !net.minecraft.world.level.block.Block.isShapeFullBlock(state.getShape(world,p))) return false;
+        var key=BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        return key.getNamespace().equals("minecraft") || (
+                key.getNamespace().equals("createdeco") && key.getPath().equals("corner_blue_bricks")
+                || key.getNamespace().equals("create") && key.getPath().equals("deepslate_pillar"));
     }
 }

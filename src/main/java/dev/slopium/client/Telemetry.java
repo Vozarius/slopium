@@ -237,9 +237,14 @@ public final class Telemetry {
 
     /** Optional types must not be resolved on clients without Distant Horizons. */
     private static final class DistantSettings {
+        static int curve() {
+            try { return com.seibel.distanthorizons.core.config.Config.Client.Advanced.Graphics.Experimental.earthCurveRatio.get(); }
+            catch(RuntimeException | LinkageError unavailable) { return Integer.MIN_VALUE; }
+        }
         static Map<String,Object> snapshot() {
             return Map.of(
                 "radiusChunks",com.seibel.distanthorizons.core.config.Config.Client.Advanced.Graphics.Quality.lodChunkRenderDistanceRadius.get(),
+                "earthCurveRatio",curve(),
                 "horizontal",com.seibel.distanthorizons.core.config.Config.Client.Advanced.Graphics.Quality.horizontalQuality.get().name(),
                 "vertical",com.seibel.distanthorizons.core.config.Config.Client.Advanced.Graphics.Quality.verticalQuality.get().name(),
                 "caveCulling",com.seibel.distanthorizons.core.config.Config.Client.Advanced.Graphics.Culling.enableCaveCulling.get(),
@@ -273,6 +278,7 @@ public final class Telemetry {
             "frame: endUs id intervalUs renderUs tickUs ticks menu paused focused yaw pitch sourceFps outputFps generatedTotal stage=deltaUs...",
             "cost: frameId entitiesUs blockEntitiesUs particlesUs xaeroWriterUs budgetCalls cumulativeSkippedTicks cumulativeSectionPasses cumulativeSectionSubmitUs lightTextureUs cumulativeFarLists cumulativeFarEntries cumulativePlaneHits cumulativeFilterUs dhCpuUs debugOverlayCpuUs xaeroFinishUs xaeroFinishCount",
             "distant: frameId cumulativeQuads cumulativeOmitted cumulativeBuffers cumulativeRejected cumulativeCompactTicks cumulativeParticleQueries cumulativeParticleHits cumulativeParticleEmpty cumulativeDhWallSkips",
+            "dhSettings: endUs settingsJson",
             "bank: frameId cumulativeParkedTicks cumulativeProtectedBeltTicks granted limited overdue synchronousUs",
             "work: frameId xaeroProcessUs cumulativeFlywheelCullUs cumulativeCellTests cumulativeObjectTestsAvoided cumulativeObjectTests (counters require diagnostics)",
             "screen: frameId screenClass (no text or title)",
@@ -462,6 +468,10 @@ public final class Telemetry {
             row("settings\t"+us()+"\t"+JSON.toJson(settings));
         }
         if(lastSample==0 || now-lastSample>=1000000000L) {
+            if(dev.slopium.visibility.DistantWall.supported()) {
+                try { row("dhSettings\t"+us()+"\t"+JSON.toJson(DistantSettings.snapshot())); }
+                catch(RuntimeException | LinkageError ignored) {}
+            }
             var o=mc.options;
             String flw="off\t0";
             if(Slopium.loaded("flywheel"))try{flw=flywheel(mc);}catch(RuntimeException|LinkageError ignored){flw="unknown\t-1";}

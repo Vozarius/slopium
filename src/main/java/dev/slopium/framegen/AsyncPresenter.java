@@ -73,7 +73,7 @@ public final class AsyncPresenter {
         boolean wanted=c.frameGenerationParallel&&c.frameGenerationMode!=FrameGenerationMode.OFF
             &&supported()&&mc.level!=null&&mc.player!=null&&mc.screen==null&&mc.getOverlay()==null
             &&!mc.isPaused()&&mc.isWindowActive()&&!FrameGeneration.conflictingGenerator()
-            &&!Slopium.loaded("iris")&&!Slopium.loaded("oculus")
+            &&dev.slopium.compat.ShaderGuard.safe()
             &&mc.gameRenderer.currentEffect()==null
             &&mc.options.graphicsMode().get()!=net.minecraft.client.GraphicsStatus.FABULOUS;
         if(session!=null) {

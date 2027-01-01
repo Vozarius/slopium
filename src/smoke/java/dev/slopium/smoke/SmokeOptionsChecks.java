@@ -24,7 +24,7 @@ final class SmokeOptionsChecks {
             id.setAccessible(true);
             for (var page:mod.pages()) for(var group:((OptionPage)page).groups()) for(var option:group.options()) {
                 var key=((ResourceLocation)id.get(option)).getPath();
-                if(!ids.add(key) || key.startsWith("frame_generation") ||
+                if(!ids.add(key) ||
                         Set.of("profiles","nv_terrain","gpu_glass_culling","visible_sections").contains(key))
                     throw new AssertionError("Unavailable or duplicate option "+key);
                 if(option.getName().getString().startsWith("slopium.") || option.getTooltip().getString().startsWith("slopium."))
@@ -34,7 +34,12 @@ final class SmokeOptionsChecks {
             dh.setAccessible(true);
             com.mojang.logging.LogUtils.getLogger().info("SLOPIUM_SMOKE: DH runtime config {}",dh.invoke(null));
         } catch(ReflectiveOperationException e) { throw new AssertionError(e); }
-        for(String key:List.of("create_visual_budget","create_tick_bank","panel_lod","particles_per_tick","particle_space","distant_geometry","indexed_lighting","budget_xaero_writer"))
+        if (!ids.contains("frame_generation_parallel")) throw new AssertionError("Missing presenter");
+        value("frame_generation_mode",enumValue("frame_generation_mode","SIMPLE"));
+        if (!option("frame_generation_parallel").isEnabled()) throw new AssertionError("Presenter unavailable");
+        value("frame_generation_mode",enumValue("frame_generation_mode","OFF"));
+        if (option("frame_generation_parallel").isEnabled()) throw new AssertionError("Presenter active with FG off");
+        for(String key:List.of("frame_generation_mode","create_visual_budget","create_tick_bank","panel_lod","particles_per_tick","particle_space","distant_geometry","indexed_lighting","budget_xaero_writer"))
             if(!ids.contains(key) || !option(key).isEnabled()) throw new AssertionError("Missing default control "+key);
         if (dev.slopium.visibility.DistantWall.backend() == dev.slopium.compat.IntegrationPolicy.Terrain.WALL_AND_RECORDS) {
             value("camera_culling", false);

@@ -7,6 +7,24 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DistantMeshTest {
+    @Test void curvedBoundsRetainProjectedVerticesAndInvalidateFlatResults() {
+        var view=new DistantMesh.View();
+        float[] projection=new Matrix4f().perspective(1,1.5f,.05f,100000).get(new float[16]);
+        assertTrue(view.setup(projection,0,1920,1080));
+        assertTrue(view.reject(10,0,-300,11,1,-299,1));
+        assertTrue(view.setup(projection,0,1920,1080,42000));
+        assertFalse(view.reject(10,0,-300,11,1,-299,1));
+        assertTrue(view.reject(1000,0,-100,1001,1,-99,0));
+        var rnd=new java.util.Random(237);
+        for(int i=0;i<10000;i++) {
+            float x=rnd.nextFloat(-20000,20000),y=rnd.nextFloat(-128,2048),z=rnd.nextFloat(-30000,-32);
+            double radius=42004+y+128,phi=Math.hypot(x,z)/radius,s=Math.sin(phi)/phi;
+            if(Math.abs(x*s)<-z*s*.81 && Math.abs(y+(Math.cos(phi)-1)*radius)<-z*s*.54)
+                assertFalse(view.reject(x,y,z,x+1,y+1,z+1,1+i%6));
+        }
+        assertFalse(view.setup(projection,0,1920,1080,Float.NaN));
+        assertFalse(view.setup(projection,0,1920,1080,-1));
+    }
     private static void records(ByteBuffer b,int dir,int level,int x,int y,int z,int w,int h,int drops,int count) {
         for(int i=0;i<count;i++) b.putInt(x|(y<<16)).putInt(z).putInt(w|(h<<16))
             .putLong(0).putInt(drops).putInt(0).putInt((level<<16)|(dir<<8));

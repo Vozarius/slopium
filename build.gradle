@@ -177,7 +177,7 @@ dependencies {
 if (project.hasProperty('withReferenceMods')) {
     def smokeMods = tasks.register('prepareSmokeMods', Copy) {
         from('reference/mods') {
-            if (smokeProfile in ['full','iris37','pack38','noec38']) {
+            if (smokeProfile in ['full','iris37','pack38','noec38','iris41']) {
                 if (smokeProfile == 'noec38') exclude 'entityculling-*.jar'
                 if (smokeProfile == 'full') exclude 'iris-*.jar','iris_bonk-*.jar'
                 include '*.jar'
@@ -209,7 +209,7 @@ if (project.hasProperty('withReferenceMods')) {
         doLast {
             def options = new File(smokeDir, 'options.txt')
             if (!options.exists()) options.text = 'lang:ru_ru\nguiScale:2\n'
-            if (smokeProfile in ['pack38','noec38']) {
+            if (smokeProfile in ['pack38','noec38','iris41']) {
                 def fml = new File(smokeDir, 'config/fml.toml')
                 fml.parentFile.mkdirs()
                 if (!fml.exists()) fml.text = 'maxThreads = 1\n'
@@ -235,6 +235,7 @@ tasks.named('compileFactoryJava') { dependsOn extractCompat }
 // Use the actual release JAR, or omit Slopium entirely for the control run.
 def factoryMods = tasks.register('prepareFactoryMods', Copy) {
     from('reference/mods') {
+        if (factoryMode == 'export39' && project.hasProperty('withoutFarwheel')) exclude 'farwheel-*.jar'
         // Keep Lithosphere: Still Life references its density functions.
         if (factoryMode in ['triple','export39']) exclude 'better-snowy-biome-*.jar'
         include '*.jar'
@@ -270,7 +271,7 @@ tasks.named('runFactoryClient') {
         startedAt = System.currentTimeMillis()
     }
     doLast {
-        def expectedShots = factoryMode == 'export39' ? (cityTrial == 'dh' ? 32 : 4) : 3
+        def expectedShots = factoryMode == 'export39' ? (cityTrial == 'queue41' ? 16 : cityTrial == 'warehouse' ? 8 : cityTrial == 'room40' ? 24 : cityTrial == 'dh' ? 32 : 4) : 3
         def shots = factoryDir.listFiles().findAll { it.name ==~ /factory-\d+-\d+\.png/ && it.lastModified() >= startedAt }
         if (shots.size() != expectedShots) throw new GradleException('Incomplete factory benchmark')
         if (factoryMode in ['telemetry', 'near', 'metro', 'district', 'wall','detail','urban','menu','triple','export39']) {
@@ -315,7 +316,7 @@ def nativeFsr = tasks.register('buildNativeFsr', Exec) {
 }
 tasks.named('processResources') { dependsOn nativeFsr }
 tasks.named('jar') {
-    archiveVersion = 'beta-39'
+    archiveVersion = "beta-${project.version.toString().tokenize('.').last()}"
     from('LICENSE') { rename { 'LICENSE-slopium' } }
     from('licenses') { into 'licenses' }
     from('src/main/java/dev/slopium/framegen/reference') { into 'sources/dev/slopium/framegen/reference' }
@@ -324,15 +325,15 @@ tasks.named('jar') {
 
 java.withSourcesJar()
 tasks.named('sourcesJar') {
-    archiveVersion = 'beta-39'
+    archiveVersion = "beta-${project.version.toString().tokenize('.').last()}"
     from('LICENSE'); from('README.md'); from('THIRD_PARTY_NOTICES.md')
     from('docs/BETA19_TESTS.ru.md') { into 'docs' }
     from('docs/BETA20_TESTS.ru.md') { into 'docs' }
-    from('docs') { include 'HISTORY.ru.md', 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md', 'BETA27.ru.md', 'BETA28.ru.md', 'BETA29.ru.md', 'BETA30.ru.md', 'BETA31.ru.md', 'BETA32.ru.md', 'BETA33.ru.md', 'BETA34.ru.md', 'BETA35.ru.md', 'BETA36.ru.md', 'BETA37.ru.md', 'BETA38.ru.md', 'BETA39.ru.md', 'CLIENT_OPTIMIZATION.ru.md'; into 'docs' }
+    from('docs') { include 'HISTORY.ru.md', 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md', 'BETA27.ru.md', 'BETA28.ru.md', 'BETA29.ru.md', 'BETA30.ru.md', 'BETA31.ru.md', 'BETA32.ru.md', 'BETA33.ru.md', 'BETA34.ru.md', 'BETA35.ru.md', 'BETA36.ru.md', 'BETA37.ru.md', 'BETA38.ru.md', 'BETA39.ru.md', 'BETA40.ru.md', 'BETA41.ru.md', 'CLIENT_OPTIMIZATION.ru.md'; into 'docs' }
     from('src/factory') { into 'src/factory' }
     from('src/smoke') { into 'src/smoke' }
     from('src/test') { into 'src/test' }
-    from('analysis') { include 'compare_telemetry.py', 'compare_culling.py', 'compare_bank.py', 'city_trials.py', 'city39/*.csv'; into 'analysis' }
+    from('analysis') { include 'compare_telemetry.py', 'compare_culling.py', 'compare_bank.py', 'city_trials.py', 'city39/*.csv', 'city40/*.csv', 'city41/*.csv'; into 'analysis' }
     from('licenses') { into 'licenses' }
     from('native') { into 'native' }
     from('build.gradle'); from('settings.gradle'); from('gradle.properties')
