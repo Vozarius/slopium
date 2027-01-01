@@ -38,7 +38,13 @@ public final class SlopiumOptions implements ConfigEntryPoint {
             .addOption(bool(builder,"camera_culling",v->c.cameraCulling=v,()->c.cameraCulling,defaults.cameraCulling,true))
             .addOption(bool(builder,"limit_mesh_workers",v->c.limitMeshWorkers=v,()->c.limitMeshWorkers,defaults.limitMeshWorkers,true));
         if (create) main.addOption(bool(builder,"spatial_culling",v->c.spatialCulling=v,()->c.spatialCulling,defaults.spatialCulling,true));
+        if (Slopium.supports(Module.BOBS) && Slopium.supports(Module.TRACKS))
+            main.addOption(bool(builder,"empty_chains",v->c.emptyChains=v,()->c.emptyChains,defaults.emptyChains,true));
+        if (Slopium.supports(Module.SSRD))
+            main.addOption(bool(builder,"ssrd_shortcut",v->c.ssrdShortcut=v,()->c.ssrdShortcut,defaults.ssrdShortcut,true));
         if (dh) main.addOption(bool(builder,"distant_geometry",v->c.distantGeometry=v,()->c.distantGeometry,defaults.distantGeometry,true));
+        if (dh && dev.slopium.visibility.DistantWall.backend()==dev.slopium.compat.IntegrationPolicy.Terrain.WALL_AND_RECORDS)
+            main.addOption(bool(builder,"terrain_screen",v->c.terrainScreen=v,()->c.terrainScreen,defaults.terrainScreen,true));
         if (Slopium.supports(Module.WORLD_MAP))
             main.addOption(bool(builder,"budget_xaero_writer",v->c.budgetXaeroWriter=v,()->c.budgetXaeroWriter,defaults.budgetXaeroWriter,true));
         if (!shaderLoader && !Slopium.loaded("veil"))
@@ -220,6 +226,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
         return slider;
     }
     private static final java.util.Map<String,String> PARENTS = java.util.Map.ofEntries(
+        java.util.Map.entry("terrain_screen","distant_geometry"),
         java.util.Map.entry("visible_sections","gpu_glass_culling"), java.util.Map.entry("spatial_culling","camera_culling"),
         java.util.Map.entry("minimum_sections","visible_sections"),java.util.Map.entry("section_obstacles","visible_sections"),
         java.util.Map.entry("particle_render_distance", "particle_range"), java.util.Map.entry("particles_per_tick", "particle_budget"),
@@ -245,6 +252,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
         if(key.startsWith("frame_generation_")&&!key.equals("frame_generation_mode")&&!key.equals("frame_generation_amortize")&&!key.equals("frame_generation_parallel"))result.add(id("frame_generation_amortize"));
         String parent = PARENTS.get(key), override = override(key);
         if (parent != null) result.add(id(parent));
+        if (key.equals("terrain_screen")) result.add(id("camera_culling"));
         if (override != null) result.add(id(override));
         if (key.equals("create_visibility") || key.startsWith("factory_") || key.equals("panel_lod") || key.equals("group_bounds") || key.equals("be_render_distance")) result.add(id("block_models"));
         if (key.startsWith("factory_") || key.equals("panel_lod")) result.add(id("create_visibility"));
@@ -285,6 +293,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
         }
         String parent = PARENTS.get(key), override = override(key);
         if (parent != null && !state.readBooleanOption(id(parent))) return false;
+        if (key.equals("terrain_screen") && !state.readBooleanOption(id("camera_culling"))) return false;
         if (override != null && state.readEnumOption(id(override), Visibility.class) == Visibility.ALL) return false;
         if ((key.equals("create_visibility") || key.startsWith("factory_")) && state.readEnumOption(id("block_models"), BlockModels.class) == BlockModels.HIDE) return false;
         if (key.startsWith("factory_") && state.readEnumOption(id("create_visibility"), Visibility.class) == Visibility.ALL) return false;

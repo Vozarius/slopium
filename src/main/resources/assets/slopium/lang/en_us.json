@@ -258,6 +258,12 @@
   "slopium.group_bounds.tooltip": "Speeds up distance checks on Sodium block entity lists. Each model bound is checked before skipping.",
   "slopium.spatial_culling": "Group Create visibility tests",
   "slopium.spatial_culling.tooltip": "Tests cells of mechanisms before checking individual objects outside the camera. Can cost more if most are in view. Window checks also reject groups by section.",
+  "slopium.empty_chains": "Empty Bits ’n Tracks chains",
+  "slopium.empty_chains.tooltip": "Skip updating an empty visual only when no connection or stale instance remains. Check connections on every call.",
+  "slopium.ssrd_shortcut": "SSRD entity types",
+  "slopium.ssrd_shortcut.tooltip": "Cache class checks and avoid redundant Sable reflection in SSRD 2.1.3. The render distance stays unchanged.",
+  "slopium.terrain_screen": "Partial DH occlusion",
+  "slopium.terrain_screen.tooltip": "Culls distant faces behind opaque blocks with a stationary camera. Requires DH geometry culling, camera culling and positive DH curvature.",
   "slopium.distant_geometry": "DH geometry culling",
   "slopium.distant_geometry.tooltip": "Skips invisible groups of faces in DH 3.3.3 and 3.5.0 with OpenGL and no shader pack. Camera culling also checks for a wall filling the view. Rejoin the world after enabling to include previously loaded meshes.",
   "slopium.generator_unavailable": "Generation pauses with active Iris shaders, Oculus, another generator or an incompatible framebuffer. Disable shader packs in Iris."

@@ -9,11 +9,16 @@ import java.nio.file.*;
 import java.util.*;
 
 final class CityTrial {
-    static final String ROOT="run/smoke-factory-export39";
+    static final boolean heavy="export42".equals(System.getProperty("slopium.factoryMode"));
+    static final String ROOT=heavy?"run/smoke-factory-export42":"run/smoke-factory-export39";
     private static final org.slf4j.Logger LOG=LogUtils.getLogger();
     private record View(String name,double x,double y,double z,float yaw,float pitch) {}
     private final String trial=System.getProperty("slopium.cityTrial","release");
-    private final View[] views=(trial.equals("warehouse") || trial.equals("queue41")) ? new View[]{new View("close",5792.5,88,-3759.5,-90,0),new View("near",5794.5,88,-3759.5,-90,0)} : trial.equals("room40") ? new View[]{
+    private final View[] views=heavy ? new View[]{
+        new View("street",5782.5,87,-3787.5,0,-12),
+        new View("roof",5782.5,124,-3787.5,-27,15),
+        new View("panels",5792.5,88,-3759.5,-90,0)
+    } : (trial.equals("warehouse") || trial.equals("queue41")) ? new View[]{new View("close",5792.5,88,-3759.5,-90,0),new View("near",5794.5,88,-3759.5,-90,0)} : trial.equals("room40") ? new View[]{
         new View("close",5792.5,88,-3759.5,-90,0),
         new View("near",5794.5,88,-3759.5,-90,0),
         new View("street",5782.5,87,-3787.5,0,-12)
@@ -37,6 +42,7 @@ final class CityTrial {
         return switch(trial) {
             case "dh","room40" -> phase%2==0 ? new int[]{0,1,1,0,1,0,0,1} : new int[]{1,0,0,1,0,1,1,0};
             case "queue41" -> new int[]{0,2,2,0,2,0,0,2};
+            case "load42" -> new int[]{0,1,1,0,1,0,0,1};
             case "warehouse" -> new int[]{1,1,1,1};
             case "draws", "release" -> new int[]{1};
             default -> throw new AssertionError(trial);
@@ -57,6 +63,14 @@ final class CityTrial {
         return Class.forName("dev.slopium.visibility.TickIndex").getField("jumped").getLong(null);
     }
     private void configureWindow() throws Exception {
+        if(trial.equals("load42")) {
+            boolean on=tests[phase][window]==1;
+            geometry(true);
+            var type=Class.forName("dev.slopium.client.SlopiumConfig");
+            var cfg=type.getMethod("get").invoke(null);
+            for(String key:new String[]{"emptyChains","ssrdShortcut","terrainScreen"})
+                type.getField(key).setBoolean(cfg,on);
+        }
         if(trial.equals("queue41")) {
             int id=tests[phase][window];
             var type=Class.forName("dev.slopium.client.SlopiumConfig");
@@ -141,14 +155,15 @@ final class CityTrial {
             check=now+5_000_000_000L;
             var center=mc.player.chunkPosition();
             int missing=0;
-            for(int x=-31;x<=31;x++)for(int z=-31;z<=31;z++)
-                if(x*x+z*z<=961&&!mc.level.getChunkSource().hasChunk(center.x+x,center.z+z)) missing++;
+            int span=heavy?11:31;
+            for(int x=-span;x<=span;x++)for(int z=-span;z<=span;z++)
+                if(x*x+z*z<=span*span&&!mc.level.getChunkSource().hasChunk(center.x+x,center.z+z)) missing++;
             LOG.info("CITY loaded={} missing={} view={} size={}x{}",mc.level.getChunkSource().getLoadedChunksCount(),missing,
                     mc.options.getEffectiveRenderDistance(),mc.getMainRenderTarget().width,mc.getMainRenderTarget().height);
-            if(missing>0 || now-arrived< (phase==0?35:5)*1_000_000_000L)return;
-            if(mc.options.getEffectiveRenderDistance()!=32||mc.options.enableVsync().get()
+            if(missing>0 || now-arrived< (phase==0?(heavy?65:35):5)*1_000_000_000L)return;
+            if(mc.options.getEffectiveRenderDistance()!=(heavy?12:32)||mc.options.enableVsync().get()
                 ||mc.getMainRenderTarget().width!=2560||mc.getMainRenderTarget().height!=1385
-                ||!Files.readString(Path.of("config/DistantHorizons.toml")).contains("lodChunkRenderDistanceRadius = 256"))
+                ||!Files.readString(Path.of("config/DistantHorizons.toml")).contains("lodChunkRenderDistanceRadius = "+(heavy?2048:256)))
                 throw new AssertionError("City settings");
             ready=true;arrived=now;
             configureWindow();

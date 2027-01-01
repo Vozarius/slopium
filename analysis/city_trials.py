@@ -26,7 +26,8 @@ def results(log, archive, root, individual=False):
         info = json.loads(z.read("summary.json"))
         if info["reason"] != "command" or info["droppedRows"] or info["settings"]["frameGenerationMode"] != "OFF":
             raise ValueError("Invalid telemetry")
-        if info["distantHorizons"]["radiusChunks"] != 256:
+        heavy="mode export42" in text
+        if info["distantHorizons"]["radiusChunks"] != (2048 if heavy else 256):
             raise ValueError("Unexpected LOD radius")
         for line in io.TextIOWrapper(z.open("timeline.tsv"), encoding="utf-8"):
             kind, *r = line.rstrip().split("\t")
@@ -42,7 +43,7 @@ def results(log, archive, root, individual=False):
                 rows[kind][r[0]] = r
     if not windows or len(marks) != len(windows) or not scenes:
         raise ValueError("City marks do not match log")
-    if any(s[1:4] != ["2560","1385","32"] or s[6] != "false" for s in scenes):
+    if any(s[1:5] != ["2560","1385", * (["12","32"] if heavy else ["32","8"])] or s[6] != "false" for s in scenes):
         raise ValueError("Unexpected scene options")
     print(info["integrations"], set((s[11],s[12]) for s in scenes), file=sys.stderr)
     groups = defaultdict(list)

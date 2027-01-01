@@ -34,7 +34,7 @@ repositories { mavenCentral() }
 def smokeProfile = providers.gradleProperty('smokeProfile').getOrElse('full')
 def smokeDir = file("run/smoke-${smokeProfile}")
 def factoryMode = providers.gradleProperty('factoryMode').getOrElse('baseline')
-if (!(factoryMode in ['baseline','default','walls','tuned','telemetry','city','panels','near','metro','district','wall','detail','urban','menu','triple','export39'])) throw new GradleException('Unknown factoryMode')
+if (!(factoryMode in ['baseline','default','walls','tuned','telemetry','city','panels','near','metro','district','wall','detail','urban','menu','triple','export39','export42'])) throw new GradleException('Unknown factoryMode')
 def factoryDir = file("run/smoke-factory-${factoryMode}" + (factoryMode == "triple" ? "-38" : ""))
 def cityTrial = providers.gradleProperty('cityTrial').getOrElse('release')
 
@@ -52,8 +52,8 @@ neoForge {
             sourceSet = sourceSets.factory
             loadedMods = [mods.slopium_factory]
             gameDirectory = factoryDir
-            jvmArgument factoryMode == 'export39' ? '-Xmx8G' : '-Xmx6G'
-            if (factoryMode == 'export39') jvmArgument "-Dslopium.cityTrial=${cityTrial}"
+            jvmArgument(factoryMode in ['export39','export42'] ? '-Xmx8G' : '-Xmx6G')
+            if (factoryMode in ['export39','export42']) jvmArgument "-Dslopium.cityTrial=${cityTrial}"
             jvmArgument '-Xss4m'
             jvmArgument "-Dslopium.factoryMode=${factoryMode}"
             jvmArgument "-Dslopium.factoryFile=${providers.gradleProperty('factoryFile').getOrElse('')}"
@@ -89,7 +89,7 @@ neoForge {
             if (project.hasProperty('factorySustained')) jvmArgument '-Dslopium.factorySustained=true'
             if (project.hasProperty('factoryBreakdown')) jvmArgument '-Dslopium.factoryBreakdown=true'
             if (project.hasProperty('factoryLoad')) jvmArgument '-Dslopium.factoryLoad=true'
-            if (factoryMode in ['district','wall','detail','urban','menu','triple','export39']) programArguments.addAll('--width','2560','--height','1385')
+            if (factoryMode in ['district','wall','detail','urban','menu','triple','export39','export42']) programArguments.addAll('--width','2560','--height','1385')
             else programArguments.addAll('--width', '1280', '--height', '720')
         }
         smokeClient {
@@ -162,6 +162,7 @@ dependencies {
     // Reference binaries are compile-only and are never bundled in Slopium.
     compileOnly fileTree('reference/mods') {
         include 'create-1.21.1-*.jar'
+        include 'azimuth-1.4.10.jar', 'bits_n_bobs-2.3.5.jar'
         include 'sodiumdynamiclights-*.jar'
         include 'DistantHorizons-*-1.21.1-fabric-neoforge.jar'
     }
@@ -235,9 +236,11 @@ tasks.named('compileFactoryJava') { dependsOn extractCompat }
 // Use the actual release JAR, or omit Slopium entirely for the control run.
 def factoryMods = tasks.register('prepareFactoryMods', Copy) {
     from('reference/mods') {
-        if (factoryMode == 'export39' && project.hasProperty('withoutFarwheel')) exclude 'farwheel-*.jar'
+        // Better Chunk Loading forces 32 in development, even on a 12 chunk server.
+        if (factoryMode == 'export42') exclude 'betterchunkloading-*.jar'
+        if ((factoryMode in ['export39','export42']) && project.hasProperty('withoutFarwheel')) exclude 'farwheel-*.jar'
         // Keep Lithosphere: Still Life references its density functions.
-        if (factoryMode in ['triple','export39']) exclude 'better-snowy-biome-*.jar'
+        if (factoryMode in ['triple','export39','export42']) exclude 'better-snowy-biome-*.jar'
         include '*.jar'
         exclude 'create-dyn-light-forge-1.21.1-2.0.1.jar'
     }
@@ -258,7 +261,7 @@ tasks.named('runFactoryClient') {
         def actual = fileTree(copyTask.destinationDir).matching { include '**/*.jar' }.files*.name.sort()
         if (actual != copyTask.source.files*.name.sort()) throw new GradleException("Unexpected factory JAR set: $actual")
         logger.lifecycle("Factory mods checked: ${actual.size()} JARs, mode $factoryMode")
-        if (factoryMode != 'export39' && !file(providers.gradleProperty('factoryFile').getOrElse('.')).isFile())
+        if (!(factoryMode in ['export39','export42']) && !file(providers.gradleProperty('factoryFile').getOrElse('.')).isFile())
             throw new GradleException('Supply -PfactoryFile=<absolute path to factory04_final_nosmoke.nbt>')
         def dh = new File(factoryDir, 'config/DistantHorizons.toml')
         def options = new File(factoryDir, 'options.txt')
@@ -271,10 +274,10 @@ tasks.named('runFactoryClient') {
         startedAt = System.currentTimeMillis()
     }
     doLast {
-        def expectedShots = factoryMode == 'export39' ? (cityTrial == 'queue41' ? 16 : cityTrial == 'warehouse' ? 8 : cityTrial == 'room40' ? 24 : cityTrial == 'dh' ? 32 : 4) : 3
+        def expectedShots = (factoryMode in ['export39','export42']) ? (cityTrial == 'load42' ? 24 : cityTrial == 'queue41' ? 16 : cityTrial == 'warehouse' ? 8 : cityTrial == 'room40' ? 24 : cityTrial == 'dh' ? 32 : 4) : 3
         def shots = factoryDir.listFiles().findAll { it.name ==~ /factory-\d+-\d+\.png/ && it.lastModified() >= startedAt }
         if (shots.size() != expectedShots) throw new GradleException('Incomplete factory benchmark')
-        if (factoryMode in ['telemetry', 'near', 'metro', 'district', 'wall','detail','urban','menu','triple','export39']) {
+        if (factoryMode in ['telemetry', 'near', 'metro', 'district', 'wall','detail','urban','menu','triple','export39','export42']) {
             def reports = fileTree(new File(factoryDir, 'slopium-reports')).matching {
                 include 'telemetry-*.zip'
             }.files.findAll { it.lastModified() >= startedAt }
@@ -329,11 +332,11 @@ tasks.named('sourcesJar') {
     from('LICENSE'); from('README.md'); from('THIRD_PARTY_NOTICES.md')
     from('docs/BETA19_TESTS.ru.md') { into 'docs' }
     from('docs/BETA20_TESTS.ru.md') { into 'docs' }
-    from('docs') { include 'HISTORY.ru.md', 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md', 'BETA27.ru.md', 'BETA28.ru.md', 'BETA29.ru.md', 'BETA30.ru.md', 'BETA31.ru.md', 'BETA32.ru.md', 'BETA33.ru.md', 'BETA34.ru.md', 'BETA35.ru.md', 'BETA36.ru.md', 'BETA37.ru.md', 'BETA38.ru.md', 'BETA39.ru.md', 'BETA40.ru.md', 'BETA41.ru.md', 'CLIENT_OPTIMIZATION.ru.md'; into 'docs' }
+    from('docs') { include 'HISTORY.ru.md', 'BETA23.ru.md', 'BETA24.ru.md', 'BETA25.ru.md', 'BETA26.ru.md', 'BETA27.ru.md', 'BETA28.ru.md', 'BETA29.ru.md', 'BETA30.ru.md', 'BETA31.ru.md', 'BETA32.ru.md', 'BETA33.ru.md', 'BETA34.ru.md', 'BETA35.ru.md', 'BETA36.ru.md', 'BETA37.ru.md', 'BETA38.ru.md', 'BETA39.ru.md', 'BETA40.ru.md', 'BETA41.ru.md', 'BETA42.ru.md', 'CLIENT_OPTIMIZATION.ru.md'; into 'docs' }
     from('src/factory') { into 'src/factory' }
     from('src/smoke') { into 'src/smoke' }
     from('src/test') { into 'src/test' }
-    from('analysis') { include 'compare_telemetry.py', 'compare_culling.py', 'compare_bank.py', 'city_trials.py', 'city39/*.csv', 'city40/*.csv', 'city41/*.csv'; into 'analysis' }
+    from('analysis') { include 'compare_telemetry.py', 'compare_culling.py', 'compare_bank.py', 'city_trials.py', 'city39/*.csv', 'city40/*.csv', 'city41/*.csv', 'city42/*.csv'; into 'analysis' }
     from('licenses') { into 'licenses' }
     from('native') { into 'native' }
     from('build.gradle'); from('settings.gradle'); from('gradle.properties')

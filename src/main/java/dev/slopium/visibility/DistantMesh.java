@@ -121,6 +121,11 @@ public final class DistantMesh {
     public static final class View {
         private float eyeX,eyeY,eyeZ,clipSq;
         private Object stamp;
+        private TerrainScreen screen;
+        public void screens(boolean enabled) {
+            TerrainScreen next=enabled?TerrainScreen.current():null;
+            if(next!=screen) { stamp=null; screen=next; }
+        }
         private float lastWidth,lastHeight,lastClip, minRadius;
         private final float[] lastMatrix=new float[16];
         private final Matrix4f matrix=new Matrix4f();
@@ -162,8 +167,15 @@ public final class DistantMesh {
                 if(phi2>1) return false;
                 float drop=(float)(d2/(2*minRadius));
                 float pad=2+minRadius*0.000002f;
+                // For |phi|<=1, 1-cos(phi) >= 11 phi²/24. Base height
+                // and face height are unsigned shorts, bounding localRadius.
+                if(screen!=null) {
+                    double nx=Math.max(0,Math.max(x,-X)-1), nz=Math.max(0,Math.max(z,-Z)-1);
+                    Y-=(float)(.45*(nx*nx+nz*nz)/(minRadius+131080.));
+                }
                 float ax=2+(float)((dx+1)*phi2/6), az=2+(float)((dz+1)*phi2/6);
-                return !frustum.testAab(x-ax,y-drop-pad,z-az,X+ax,Y+pad,Z+az);
+                return !frustum.testAab(x-ax,y-drop-pad,z-az,X+ax,Y+pad,Z+az)
+                    || screen!=null && Math.abs(eyeX)+Math.abs(eyeY)+Math.abs(eyeZ)<.02f && screen.hidden(x-ax,y-drop-pad,z-az,X+ax,Y+pad,Z+az);
             }
             if(dx*dx+dy*dy+dz*dz<clipSq) return true;
             float margin=1+.003f*Math.max(dx,Math.max(dy,dz));

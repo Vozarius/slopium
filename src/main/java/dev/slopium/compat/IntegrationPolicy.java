@@ -15,6 +15,9 @@ public final class IntegrationPolicy {
 
     /** These adapters access internals, so an unknown version uses the original mod. */
     public enum Module {
+        BOBS("bits_n_bobs", "2.3.5"),
+        TRACKS("bits_n_tracks", "3.2.0"),
+        SSRD("ssrd", "2.1.3"),
         SABLE_COLUMNS("sable", "2.0.5", "2.0.7"),
         WORLD_MAP("xaeroworldmap", "1.46.0", "1.47.0"),
         LIGHTS("sodiumdynamiclights", "1.0.9"),

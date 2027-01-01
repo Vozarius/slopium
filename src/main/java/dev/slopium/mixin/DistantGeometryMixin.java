@@ -60,6 +60,7 @@ abstract class DistantGeometryMixin {
             if(!(radius>0)) return false;
         }
         GL20C.glGetUniformfv(p,uCombinedMatrix,slopium$matrix);
+        slopium$view.screens(SlopiumConfig.get().terrainScreen && radius>0 && SlopiumConfig.get().cameraCulling);
         return slopium$view.setup(slopium$matrix,GL20C.glGetUniformf(p,uClipDistance),
             GL20C.glGetUniformf(p,uViewWidth),GL20C.glGetUniformf(p,uViewHeight),radius);
     }

@@ -115,7 +115,7 @@ public final class DistantWall {
     private static BlockPos at(int axis,int cell,int u,int v) {
         return axis==0 ? new BlockPos(cell,u,v) : axis==1 ? new BlockPos(v,cell,u) : new BlockPos(u,v,cell);
     }
-    private static boolean solid(net.minecraft.client.multiplayer.ClientLevel world, BlockPos p) {
+    static boolean solid(net.minecraft.client.multiplayer.ClientLevel world, BlockPos p) {
         if(!world.hasChunkAt(p) || SableGuard.protects(world,p)) return false;
         var state=world.getBlockState(p);
         if(state.getRenderShape()!=RenderShape.MODEL || state.hasBlockEntity()

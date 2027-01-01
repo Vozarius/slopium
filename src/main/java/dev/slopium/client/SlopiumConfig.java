@@ -19,6 +19,9 @@ public final class SlopiumConfig {
     public volatile boolean distantGeometry = true;
     public boolean groupBounds;
     public boolean linearTicks;
+    public volatile boolean emptyChains=true;
+    public volatile boolean terrainScreen=true;
+    public volatile boolean ssrdShortcut=true;
     public boolean wakeQueue;
     public volatile boolean enabled = true;
     public volatile boolean nvidiumTerrain = true;

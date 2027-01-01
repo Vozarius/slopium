@@ -14,6 +14,10 @@ final class TelemetrySampler {
     private static String group(String name) {
         if(name.startsWith("DH-Render Loader"))return "DH_render";
         if(name.startsWith("DH-World Gen"))return "DH_world";
+        if(name.startsWith("DH-Update Propagat"))return "DH_propagation";
+        if(name.startsWith("DH-Chunk Update"))return "DH_chunk_updates";
+        if(name.startsWith("DH-ClientTick"))return "DH_client";
+        if(name.startsWith("DH-Request Module") || name.startsWith("DH-DataSource Request"))return "DH_requests";
         if(name.startsWith("DH-"))return "DH_other";
         if(name.contains("lywheel"))return "flywheel";
         if(name.equals("Render thread"))return "render";

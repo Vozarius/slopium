@@ -38,7 +38,7 @@ import static org.lwjgl.opengl.GL33C.*;
 @Mod(value = "slopium_factory", dist = Dist.CLIENT)
 public final class FactoryBenchmark {
     private static final String MODE = System.getProperty("slopium.factoryMode");
-    private final CityTrial city = "export39".equals(MODE) ? new CityTrial() : null;
+    private final CityTrial city = ("export39".equals(MODE)||"export42".equals(MODE)) ? new CityTrial() : null;
     private static final org.slf4j.Logger LOG = LogUtils.getLogger();
     private static final BlockPos ORIGIN = new BlockPos(28, 69, 102); // absolute controller coordinates in factory04
     private final long id = System.currentTimeMillis();
@@ -208,8 +208,8 @@ public final class FactoryBenchmark {
             mc.options.pauseOnLostFocus = false;
             mc.options.enableVsync().set(false);
             mc.options.framerateLimit().set(260);
-            mc.options.renderDistance().set(triple() || city!=null ? 32 : 10);
-            mc.options.simulationDistance().set(8);
+            mc.options.renderDistance().set(CityTrial.heavy ? 12 : triple() || city!=null ? 32 : 10);
+            mc.options.simulationDistance().set(CityTrial.heavy ? 32 : 8);
             mc.options.bobView().set(false);
             mc.options.hideGui = true;
             mc.options.graphicsMode().set(net.minecraft.client.GraphicsStatus.FANCY);

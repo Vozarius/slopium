@@ -10,6 +10,8 @@
     "BlockEntityStateMixin",
     "BoundTickingBlockEntityMixin",
     "EntityCullingSnapshotMixin",
+    "EmptyChainMixin",
+    "SsrdEntityMixin",
     "LevelTickerBankMixin",
     "BeltInventoryAccess",
     "ClientTickerPositionMixin",
