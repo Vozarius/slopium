@@ -95,11 +95,14 @@ public final class CreateDistanceControl {
         Batch batch = current;
         if (batch == null || !batch.direct || batch.world != be.getLevel() || be.isRemoved()) return false;
         if (approved!=null) approved = null;
-        if (ProcessedBlocks.allows(be) && (fixed==null ? evaluate(be,batch) : evaluate(be,batch,fixed,gate))) {
+        if (ProcessedBlocks.allows(be)) {
+            boolean skip=fixed==null ? evaluate(be,batch) : evaluate(be,batch,fixed,gate);
             if (bank && gate!=null && gate.scheduled==batch.tick && SlopiumConfig.get().linearTicks)
                 TickIndex.remember(wrapper,gate,be,fixed);
-            if (batch.diagnostics) earlyDeferrals++;
-            return true;
+            if (skip) {
+                if (batch.diagnostics) earlyDeferrals++;
+                return true;
+            }
         }
         // Only the matching bound ticker can consume this pass-local decision.
         approved = be;
@@ -211,7 +214,8 @@ public final class CreateDistanceControl {
         int interval = batch.city ? TickGate.cityInterval(distanceSq,batch.interval) : batch.interval;
         boolean skip = gate.skip(batch.tick,true,batch.grace,interval,pos.hashCode());
         // Controllers can receive a new stack between two packets. Never park them.
-        if(bank && skip && batch==current && !(be instanceof com.simibubi.create.content.kinetics.belt.BeltBlockEntity belt && belt.isController()))
+        if(bank && (skip || SlopiumConfig.get().wakeQueue && interval>1 && gate.settled(batch.tick,batch.grace)
+                && stable(be)) && batch==current && !(be instanceof com.simibubi.create.content.kinetics.belt.BeltBlockEntity belt && belt.isController()))
             gate.schedule(batch.tick,interval,pos.hashCode(),ProcessedBlocks.revision(),be.getBlockState());
         if (skip && batch.diagnostics) SlopiumStats.distanceCreateTicksSkipped++;
         return skip;

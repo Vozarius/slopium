@@ -58,6 +58,8 @@ public final class CreateWallControl {
         var mc=Minecraft.getInstance();
         if(!mc.isSameThread()||be.getLevel()==null||be.getLevel()!=mc.level||!be.getLevel().isClientSide||mc.player==null
             ||(be instanceof SmartBlockEntity smart&&smart.isVirtual())||SableGuard.protects(mc.level,be.getBlockPos()))return false;
+        if(camera && SlopiumConfig.get().roomSections && RoomSections.excludes(be,anyBlock)
+                && !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getBlockPos().equals(be.getBlockPos())))return true;
         return modelChecked(be, anyBlock, camera && outsideChecked(be));
     }
     static Boolean modelChecked(BlockEntity be, boolean anyBlock, boolean outside) {

@@ -86,7 +86,7 @@ public final class TickIndex {
                 return false;
             }
             public TickingBlockEntity next() {
-                if(!hasNext()) throw new java.util.NoSuchElementException();
+                if(index!=cursor && !hasNext()) throw new java.util.NoSuchElementException();
                 removable=true;
                 return list.get(cursor++);
             }
@@ -193,5 +193,12 @@ public final class TickIndex {
         t.revisions[i] = gate.revision;
         t.intervals[i] = compact ? -gate.period : gate.period;
         gate.slot = i;
+        // Enter the wheel immediately, including after a due tick. Mutations
+        // and packet wakeups cancel the appointment through this same slot.
+        if(compact && t.jumping && gate.due>gate.scheduled+1){
+            t.sleeping.sleep(i,gate.scheduled,gate.due);
+            if(dev.slopium.client.Slopium.sableAvailable())
+                t.columns.add(t.packed[i] & BlockPos.asLong(-16,0,-16));
+        }
     }
 }

@@ -37,6 +37,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
             .addOption(bool(builder,"enabled",v->c.enabled=v,()->c.enabled,defaults.enabled,true))
             .addOption(bool(builder,"camera_culling",v->c.cameraCulling=v,()->c.cameraCulling,defaults.cameraCulling,true))
             .addOption(bool(builder,"limit_mesh_workers",v->c.limitMeshWorkers=v,()->c.limitMeshWorkers,defaults.limitMeshWorkers,true));
+        if (create || dh) main.addOption(bool(builder,"room_sections",v->c.roomSections=v,()->c.roomSections,defaults.roomSections,true));
         if (create) main.addOption(bool(builder,"spatial_culling",v->c.spatialCulling=v,()->c.spatialCulling,defaults.spatialCulling,true));
         if (Slopium.supports(Module.BOBS) && Slopium.supports(Module.TRACKS))
             main.addOption(bool(builder,"empty_chains",v->c.emptyChains=v,()->c.emptyChains,defaults.emptyChains,true));
@@ -226,6 +227,7 @@ public final class SlopiumOptions implements ConfigEntryPoint {
         return slider;
     }
     private static final java.util.Map<String,String> PARENTS = java.util.Map.ofEntries(
+        java.util.Map.entry("room_sections","camera_culling"),
         java.util.Map.entry("terrain_screen","distant_geometry"),
         java.util.Map.entry("visible_sections","gpu_glass_culling"), java.util.Map.entry("spatial_culling","camera_culling"),
         java.util.Map.entry("minimum_sections","visible_sections"),java.util.Map.entry("section_obstacles","visible_sections"),

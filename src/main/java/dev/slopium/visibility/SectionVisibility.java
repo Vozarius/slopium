@@ -18,6 +18,7 @@ public final class SectionVisibility {
             : dev.slopium.terrain.TerrainBackend.active() ? "NV terrain"
             : !c.gpuGlassCulling ? "GPU depth disabled"
             : !c.visibleSections ? "section mask disabled" : "requested";
-        return GpuSections.status()+" | "+reason+" | current="+GpuSections.current();
+        return GpuSections.status()+" | "+reason+" | current="+GpuSections.current()
+            +" | CPU indoor="+c.roomSections+" | sealed="+RoomSections.closed+" | glass="+RoomSections.glassClosed;
     }
 }

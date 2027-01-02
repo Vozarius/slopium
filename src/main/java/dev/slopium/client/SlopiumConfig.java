@@ -13,13 +13,14 @@ import java.nio.file.StandardCopyOption;
 public final class SlopiumConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static volatile SlopiumConfig instance;
-    static final int REVISION = 37;
+    static final int REVISION = 44;
     public int settingsRevision;
     static final int ANIMATION_US = 250;
     public volatile boolean distantGeometry = true;
     public boolean groupBounds;
     public boolean linearTicks;
     public volatile boolean emptyChains=true;
+    public volatile boolean roomSections=true;
     public volatile boolean terrainScreen=true;
     public volatile boolean ssrdShortcut=true;
     public boolean wakeQueue;
@@ -181,7 +182,7 @@ public final class SlopiumConfig {
         next.particlesPerTick = 48;
         next.createVisualInterval = 10;
         next.createVisualBudgetUs = ANIMATION_US;
-        next.linearTicks = next.tickerBank = next.groupBounds = true;
+        next.wakeQueue = next.linearTicks = next.tickerBank = next.groupBounds = true;
         next.diagnostics = true;
         next.settingsRevision = REVISION;
         return next;
@@ -237,6 +238,12 @@ public final class SlopiumConfig {
             // distances, filters, particle limits, disabled modes and FG.
             if (oldRevision == 36 && next.throttleCreateVisuals && next.createVisualBudgetUs == 100)
                 next.createVisualBudgetUs = ANIMATION_US;
+            // Upgrade the previous indexed city defaults once. Explicitly
+            // disabled ticks, non-city cadences and non-indexed modes stay put.
+            if (existing && next.settingsRevision==37 && next.tickerBank && next.linearTicks
+                    && next.batchCreateTicks && next.distanceCreateTicks && next.cityCadence
+                    && next.createTickInterval==20 && next.createTickDistance==4)
+                next.wakeQueue=true;
             next.settingsRevision = REVISION;
             next.saveChecked(file);
             return next;

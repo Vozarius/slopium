@@ -14,7 +14,12 @@ final class CityTrial {
     private static final org.slf4j.Logger LOG=LogUtils.getLogger();
     private record View(String name,double x,double y,double z,float yaw,float pitch) {}
     private final String trial=System.getProperty("slopium.cityTrial","release");
-    private final View[] views=heavy ? new View[]{
+    private final View[] views=trial.equals("focus44") ? new View[]{
+        new View("wall",5797.70,88,-3773.50,-90,0),
+        new View("window",5797.70,88,-3771.50,-90,0),
+        new View("panels",5792.5,88,-3759.5,-90,0),
+        new View("city",5782.5,124,-3787.5,-27,15)
+    } : heavy ? new View[]{
         new View("street",5782.5,87,-3787.5,0,-12),
         new View("roof",5782.5,124,-3787.5,-27,15),
         new View("panels",5792.5,88,-3759.5,-90,0)
@@ -42,6 +47,8 @@ final class CityTrial {
         return switch(trial) {
             case "dh","room40" -> phase%2==0 ? new int[]{0,1,1,0,1,0,0,1} : new int[]{1,0,0,1,0,1,1,0};
             case "queue41" -> new int[]{0,2,2,0,2,0,0,2};
+            case "focus44" -> phase%2==0?new int[]{0,3,3,0,3,0}:new int[]{3,0,0,3,0,3};
+            case "room44" -> new int[]{0,1,2,3,3,2,1,0};
             case "profile43" -> phase%2==0?new int[]{0,1,1,0}:new int[]{1,0,0,1};
             case "load42" -> new int[]{0,1,1,0,1,0,0,1};
             case "warehouse" -> new int[]{1,1,1,1};
@@ -64,6 +71,14 @@ final class CityTrial {
         return Class.forName("dev.slopium.visibility.TickIndex").getField("jumped").getLong(null);
     }
     private void configureWindow() throws Exception {
+        if(trial.equals("room44")||trial.equals("focus44")) {
+            int id=tests[phase][window];
+            var type=Class.forName("dev.slopium.client.SlopiumConfig");
+            var cfg=type.getMethod("get").invoke(null);
+            type.getField("roomSections").setBoolean(cfg,(id&1)!=0);
+            type.getField("terrainScreen").setBoolean(cfg,(id&1)!=0);
+            type.getField("wakeQueue").setBoolean(cfg,(id&2)!=0);
+        }
         if(trial.equals("profile43")) {
             var type=Class.forName("dev.slopium.client.SlopiumConfig");
             type.getField("emptyChains").setBoolean(type.getMethod("get").invoke(null),tests[phase][window]==1);
@@ -168,7 +183,7 @@ final class CityTrial {
             if(missing>0 || now-arrived< (phase==0?(heavy?65:35):5)*1_000_000_000L)return;
             if(mc.options.getEffectiveRenderDistance()!=(heavy?12:32)||mc.options.enableVsync().get()
                 ||mc.getMainRenderTarget().width!=2560||mc.getMainRenderTarget().height!=1385
-                ||!Files.readString(Path.of("config/DistantHorizons.toml")).contains("lodChunkRenderDistanceRadius = "+(heavy && !trial.equals("profile43")?2048:256)))
+                ||!Files.readString(Path.of("config/DistantHorizons.toml")).contains("lodChunkRenderDistanceRadius = "+(heavy && !trial.equals("profile43") && !trial.equals("room44") && !trial.equals("focus44")?2048:256)))
                 throw new AssertionError("City settings");
             ready=true;arrived=now;
             configureWindow();

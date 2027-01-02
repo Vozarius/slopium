@@ -14,8 +14,8 @@ def read(path):
     data = collections.defaultdict(list)
     with zipfile.ZipFile(path) as archive:
         info = json.loads(archive.read("summary.json"))
-        if info.get("profileVersion") != 43 or info["droppedRows"]:
-            raise ValueError("Requires a complete Beta 43 capture")
+        if info.get("profileVersion") not in (43,44) or info["droppedRows"]:
+            raise ValueError("Requires a complete Beta 43 or 44 capture")
         for line in io.TextIOWrapper(archive.open("timeline.tsv"), encoding="utf-8"):
             kind, *row = line.rstrip("\n").split("\t")
             data[kind].append(row)
@@ -57,6 +57,13 @@ def summarize(data, start, end):
                 costs[row[2]] += int(row[3 if kind == "tracks" else 4])
         result[kind+"_top"] = " | ".join(f"{key}={value if kind=='tracks' else round(value/1e6,3)}"
                                         for key, value in costs.most_common(5))
+    samples = [v for v in data["room"] if v[0] in loops]
+    if samples:
+        for i, label in enumerate(("room_builds", "room_closed", "room_glass", "room_rejections", "room_build_us", "queue_jumps"),2):
+            # The first window sample is the baseline. Do not assign intervening
+            # menu work to the game or count a reset as negative work.
+            result[label] = sum(max(0,int(b[i])-int(a[i])) for a,b in zip(samples,samples[1:])
+                                if int(b[0])==int(a[0])+1)
     return result
 
 
@@ -74,8 +81,11 @@ if __name__ == "__main__":
     for i, (start, end) in enumerate(windows):
         configs = [json.loads(v) for ts, v in data["settings"] if int(ts) <= start]
         changed = any(start < int(ts) <= end for ts, _ in data["settings"])
-        rows.append(dict(window=i, empty_chains=configs[-1]["emptyChains"] if configs and not changed else "mixed/unknown",
+        options = configs[-1] if configs and not changed else {}
+        rows.append(dict(window=i, empty_chains=options.get("emptyChains","mixed/unknown"),
+                         room_sections=options.get("roomSections","mixed/unknown"),
+                         wake_queue=options.get("wakeQueue","mixed/unknown"),
                          **summarize(data, start, end)))
-    writer = csv.DictWriter(sys.stdout, fieldnames=max(rows,key=len).keys(), lineterminator="\n")
+    writer = csv.DictWriter(sys.stdout, fieldnames=list(dict.fromkeys(k for row in rows for k in row)), lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

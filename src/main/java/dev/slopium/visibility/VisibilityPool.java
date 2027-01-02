@@ -123,6 +123,9 @@ public final class VisibilityPool {
         frustum.prepare(eye.x,eye.y,eye.z);
         if(c.cameraCulling)cameraFrustum=frustum;
     }
+    static RoomSections.Mask room(RoomSections rooms,boolean glass) {
+        return rooms.query(viewMatrix,projectionMatrix,viewEye,glass);
+    }
     static boolean closedViewport() {
         return DistantWall.covered(viewMatrix,projectionMatrix,viewEye);
     }

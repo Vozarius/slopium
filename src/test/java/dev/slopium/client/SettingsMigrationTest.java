@@ -1,5 +1,6 @@
 package dev.slopium.client;
 
+import com.google.gson.Gson;
 import dev.slopium.framegen.FrameGenerationMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -11,6 +12,27 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SettingsMigrationTest {
     @TempDir Path directory;
+
+    @Test void indexedCityTrialSwitchesOnceAndRespectsOptOut() throws Exception {
+        var path=directory.resolve("slopium.json");
+        var old=SlopiumConfig.defaults();
+        old.settingsRevision=37;
+        old.wakeQueue=false;
+        old.createTickInterval=20;
+        old.createTickDistance=4;
+        old.cityCadence=true;
+        var gson=new Gson();
+        Files.writeString(path,gson.toJson(old));
+        var loaded=SlopiumConfig.load(path);
+        assertTrue(loaded.roomSections && loaded.wakeQueue);
+        loaded.wakeQueue=false;
+        Files.writeString(path,gson.toJson(loaded));
+        assertFalse(SlopiumConfig.load(path).wakeQueue);
+        old.linearTicks=false;
+        var other=directory.resolve("early.json");
+        Files.writeString(other,gson.toJson(old));
+        assertFalse(SlopiumConfig.load(other).wakeQueue);
+    }
 
     @Test void migrateOnlyPreviousTrialValueAndKeepUserSettings() throws Exception {
         Path path = directory.resolve("slopium.json");

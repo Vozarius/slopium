@@ -13,7 +13,7 @@ public final class BenchmarkPlan {
         "spatialCulling", "cameraCulling", "groupBounds", "limitBlockEntityRendering",
         "cityCadence", "distanceCreateTicks", "tickerBank", "distanceCreateTicks",
         "batchCreateTicks", "distanceCreateTicks", "linearTicks", "tickerBank",
-        "sableLight", "createLight");
+        "sableLight", "createLight", "roomSections", "cameraCulling");
     private static final Set<String> TICK_MODES = Set.of("freezeCreateClientTicks","occludeCreateTicks",
         "distanceCreateTicks","throttleHiddenCreate");
     private static void enable(JsonObject settings,String key) {
@@ -40,6 +40,10 @@ public final class BenchmarkPlan {
             String key=entry.getKey();
             if(!entry.getValue().isJsonPrimitive()||!entry.getValue().getAsJsonPrimitive().isBoolean()
                 ||key.startsWith("frameGeneration")||EXCLUDED.contains(key))continue;
+            // A disabled parent already suppresses the child. Turning that
+            // child off would consume a trial with no change in behaviour.
+            if(key.equals("roomSections") && entry.getValue().getAsBoolean()
+                    && !base.get("cameraCulling").getAsBoolean())continue;
             var c=base.deepCopy();boolean next=!entry.getValue().getAsBoolean();
             if(next)enable(c,key);else c.addProperty(key,false);
             if(next) {

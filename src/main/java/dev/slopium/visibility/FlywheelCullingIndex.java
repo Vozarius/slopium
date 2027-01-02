@@ -126,6 +126,7 @@ public final class FlywheelCullingIndex {
 
     // One shared projection for a nearby window. Retain the plane across a turn:
     // looking away cannot by itself invalidate an occlusion proof.
+    private RoomSections.Mask room;
     private void focusWindow(Minecraft mc, net.minecraft.world.phys.Vec3 eye, boolean enabled) {
         windowChanged=false;
         if(!enabled || mc.level==null || mc.player==null || SableGuard.protects(mc.level,net.minecraft.core.BlockPos.containing(eye))) {
@@ -238,6 +239,11 @@ public final class FlywheelCullingIndex {
             boolean moved=!eye.equals(lastEye);
             focusWindow(mc,eye,active && c.occludeFlywheel && c.flywheelAnyBlock && !gpuModels
                 && !c.disableFlywheelRendering && nativeDepth);
+            // Native depth already handles opaque walls. Only supplement it
+            // when the glass rule closes a view which remains open for terrain.
+            var nextRoom=directWindows && c.roomSections && RoomSections.current(false)==null
+                    ? RoomSections.current(c.flywheelAnyBlock) : null;
+            if(nextRoom!=room){room=nextRoom;windowChanged=true;}
             boolean sceneChanged=moved||windowChanged||geometry!=lastGeometry;
             // No new rays for a stable, already visible model every 20 frames.
             // Keep the first refresh after the last edit (the ray is asynchronous).
@@ -310,7 +316,7 @@ public final class FlywheelCullingIndex {
                     }
                 }
             }
-            if(directWindows && !window.active()) return;
+            if(directWindows && !window.active() && room==null) return;
             Entry e;
             while((e=due.ready(frame,visibleThrough,ownedThrough))!=null && (BUDGET.take() || RESERVE.take())) {
                 due.remove(e);
@@ -354,6 +360,11 @@ public final class FlywheelCullingIndex {
             && coveredCandidate(e,mc.gameRenderer.getMainCamera().getPosition())
             && !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
                 && hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK && hit.getBlockPos().equals(e.block.getBlockPos()));
+        if(!throughWindow && room!=null && room.excludes(CreateWallControl.bounds(e.block))
+                && !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit && hit.getBlockPos().equals(e.block.getBlockPos()))) {
+            throughWindow=true;
+            RoomSections.hidden++;
+        }
         if(windowOnly && !throughWindow) return;
         if(throughWindow && !e.window && c.diagnostics) SlopiumStats.windowHits++;
         setWindow(e,throughWindow);
@@ -383,7 +394,7 @@ public final class FlywheelCullingIndex {
         if(hidden==null)hidden=false;
         // Never keep a stale model/CPU pause merely because the background trace queue is busy.
         boolean pause=Boolean.TRUE.equals(paused);
-        e.reason=throughWindow?"window":deferred?"deferred":hidden?"hidden":pause?"animation paused":"visible / protected";
+        e.reason=throughWindow?(room!=null?"room/window":"window"):deferred?"deferred":hidden?"hidden":pause?"animation paused":"visible / protected";
         // An owner retains its state until explicitly restored. Fallback visuals
         // still refresh on schedule, including external replacement instances.
         if (e.paused!=pause || !reveal && e.owner==null) {

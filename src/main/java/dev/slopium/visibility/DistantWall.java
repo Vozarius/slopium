@@ -29,7 +29,7 @@ public final class DistantWall {
             epoch=geometry;
             closed=VisibilityPool.closedViewport();
         }
-        if(!closed || geometry!=WallOcclusion.epoch()) return false;
+        if((!closed && RoomSections.current(false)==null) || geometry!=WallOcclusion.epoch()) return false;
         skipped++;
         return true;
     }
@@ -96,6 +96,10 @@ public final class DistantWall {
     }
 
     static double[] footprint(Matrix4fc inv,int axis,double plane) {
+        return footprint(inv,axis,plane,.51);
+    }
+
+    static double[] footprint(Matrix4fc inv,int axis,double plane,double clearance) {
         double left=32,bottom=32,right=-32,top=-32;
         int u=(axis+1)%3, v=(axis+2)%3;
         for(int i=0;i<4;i++) {
@@ -103,7 +107,7 @@ public final class DistantWall {
             var a=inv.transformProject(new Vector3f(x,y,-1));
             var b=inv.transformProject(new Vector3f(x,y,.998f));
             double t=(plane-a.get(axis))/(b.get(axis)-a.get(axis));
-            if(!(t>0 && t<1 && Math.signum(plane)*(plane-a.get(axis))>.51)) return null;
+            if(!(t>0 && t<1 && Math.signum(plane)*(plane-a.get(axis))>clearance)) return null;
             double s=a.get(u)+t*(b.get(u)-a.get(u)), r=a.get(v)+t*(b.get(v)-a.get(v));
             if(!(Math.abs(s)<16 && Math.abs(r)<16)) return null;
             left=Math.min(left,s); right=Math.max(right,s);

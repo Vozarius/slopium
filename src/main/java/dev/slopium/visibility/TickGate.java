@@ -23,6 +23,9 @@ public final class TickGate {
         revision=selection;
         state=blockState;
     }
+    boolean settled(long tick,int grace) {
+        return hiddenSince!=Long.MIN_VALUE && tick>=hiddenSince && tick-hiddenSince>=grace && tick>=wakeUntil;
+    }
     boolean asleep(long tick) {
         return scheduled!=Long.MIN_VALUE && tick>scheduled && tick<due;
     }

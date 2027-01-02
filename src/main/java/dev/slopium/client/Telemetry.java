@@ -275,12 +275,13 @@ public final class Telemetry {
             }
         }
         info.put("settings",JSON.toJsonTree(SlopiumConfig.get()));
-        info.put("profileVersion",43);
+        info.put("profileVersion",44);
         info.put("integratedServer",mc.hasSingleplayerServer());
         info.put("schema",List.of(
             "loop: frameId (0=no event, -1=multiple) startUs durationUs clientCpuUs allocatedBytes tasksUs tickUs preEventUs drawUs postEventUs presentUs tailUs detailed invalidPairs tracksEvents tracksWallUs tracksRefreshCalls. CPU/bytes -1 unavailable. Tracks wall nested.",
             "blockCost: frameId tick|dispatch|tracks blockId calls inclusiveNs maxNs emptyChains. Random 1/12 loops. Tracks rows time refresh by owner. Event time on loop may overlap.",
             "gpuCalls: frameId [started measured sumUs] for sodiumSolid, flywheel, DH. Up to 8 per pass, includes idle, -1 missing. Not additive across passes.",
+            "room: frameId enabled cumulativeBuilds cumulativeOpaque cumulativeGlass cumulativeRejected cumulativeBuildUs jumped",
             "visibility: frameId sectionsConfigured glassConfigured irisOrOculus allBlocks gpuRequested gpuCurrent nativeDepth gpuModels directWindows windowActive cumulativeCandidates cumulativeCommands cumulativeFlywheelDispatches diagnostics",
             "stackProbe: stackUs captureUs (render thread stack, randomized across all intervals)",
             "frame: endUs id intervalUs renderUs tickUs ticks menu paused focused yaw pitch sourceFps outputFps generatedTotal stage=deltaUs...",
@@ -415,7 +416,7 @@ public final class Telemetry {
     private long revision=-1;
     private boolean reportedDistant,reportedParticleSpace;
     private int reportedBudget;
-    private boolean reportedChains;
+    private boolean reportedChains, reportedRoom, reportedScreen, reportedQueue;
     private boolean reportedBank, reportedLinear, reportedBounds;
     private void end() {
         long now=System.nanoTime();
@@ -471,6 +472,10 @@ public final class Telemetry {
             +"\t"+SlopiumStats.flywheelAltered+"\t"+SlopiumStats.windowHidden+"\t"+SlopiumStats.windowChecks+"\t"+SlopiumStats.windowHits
             +"\t"+SlopiumStats.wallFlywheelInstancesHidden+"\t"+SlopiumStats.visibilityPending+"\t"+SlopiumStats.visibilityRays+"\t"+SlopiumStats.flywheelBudgetYields+"\t"+SlopiumStats.visibilityNanos/1000+"\t"+dev.slopium.visibility.DistantWall.skipped);
         var cfg=SlopiumConfig.get();
+        row("room\t"+frame+"\t"+cfg.roomSections+"\t"+dev.slopium.visibility.RoomSections.builds+"\t"
+            +dev.slopium.visibility.RoomSections.closed+"\t"+dev.slopium.visibility.RoomSections.glassClosed+"\t"
+            +dev.slopium.visibility.RoomSections.hidden+"\t"+dev.slopium.visibility.RoomSections.buildNs/1000+"\t"
+            +(Slopium.createAvailable()?dev.slopium.visibility.TickIndex.jumped:0));
         row("visibility\t"+frame+"\t"+cfg.visibleSections+"\t"+cfg.gpuGlassCulling+"\t"+(Slopium.loaded("iris")||Slopium.loaded("oculus"))
             +"\t"+dev.slopium.visibility.ProcessedBlocks.all()+"\t"+dev.slopium.visibility.GpuSections.requested()
             +"\t"+dev.slopium.visibility.GpuSections.current()+"\t"+SlopiumStats.flywheelNativeDepth+"\t"+SlopiumStats.flywheelGpuModels
@@ -491,11 +496,13 @@ public final class Telemetry {
         previous=now;pre=0;tickCost=0;ticks=0;
         // Benchmark windows change live fields without saving or rebuilding the world.
         var settings = SlopiumConfig.get();
-        if (revision != Slopium.configRevision() || reportedChains!=settings.emptyChains || reportedBudget != settings.createVisualBudgetUs
+        if (revision != Slopium.configRevision() || reportedChains!=settings.emptyChains
+                || reportedRoom!=settings.roomSections || reportedScreen!=settings.terrainScreen || reportedQueue!=settings.wakeQueue || reportedBudget != settings.createVisualBudgetUs
                 || reportedBank != settings.tickerBank || reportedLinear != settings.linearTicks
                 || reportedBounds != settings.groupBounds || reportedDistant!=settings.distantGeometry
                 || reportedParticleSpace!=settings.cacheParticleSpace) {
             reportedChains=settings.emptyChains;
+            reportedRoom=settings.roomSections; reportedScreen=settings.terrainScreen; reportedQueue=settings.wakeQueue;
             reportedParticleSpace=settings.cacheParticleSpace;
             reportedDistant=settings.distantGeometry;
             revision = Slopium.configRevision();

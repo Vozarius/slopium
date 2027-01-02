@@ -128,7 +128,7 @@
   "slopium.create_visibility": "Hide regular Create models",
   "slopium.create_visibility.tooltip": "Hide selected special models behind obstacles or always. Static geometry remains; Flywheel is separate. Centre checks may lag.",
   "slopium.flywheel_visibility": "Hide Flywheel models",
-  "slopium.flywheel_visibility.tooltip": "Hide selected blocks’ Flywheel instances behind obstacles or always. Parts follow their owner; static geometry remains. Sable is protected. With Iris or Oculus loaded, the 16×16×16 section mask is unavailable. In dense indirect scenes the window check targets the crosshair within 12 blocks. Block filters apply.",
+  "slopium.flywheel_visibility.tooltip": "Hide selected blocks’ Flywheel instances behind obstacles or always. Parts follow their owner; static geometry remains. Sable is protected. With Iris or Oculus loaded, GPU section shaders are unavailable, indoor CPU culling works without a shader pack. In dense indirect scenes the window check targets the crosshair within 12 blocks. Block filters apply.",
   "slopium.animation_visibility": "Pause CPU animations",
   "slopium.animation_visibility.tooltip": "Skip selected visuals’ CPU updates behind obstacles or everywhere. Shader rotation continues. Visibility updates with a delay.",
   "slopium.create_tick_mode": "Tick throttling",
@@ -264,6 +264,8 @@
   "slopium.ssrd_shortcut.tooltip": "Cache class checks and avoid redundant Sable reflection in SSRD 2.1.3. The render distance stays unchanged.",
   "slopium.terrain_screen": "Partial DH occlusion",
   "slopium.terrain_screen.tooltip": "Culls distant faces behind opaque blocks with a stationary camera. Requires DH geometry culling, camera culling and positive DH curvature.",
+  "slopium.room_sections": "Indoor 16×16×16 section culling",
+  "slopium.room_sections.tooltip": "CPU visibility for Create, Flywheel and DH. Supports Iris without a shader pack. Checks for a sealed view with a stationary camera. Full glass blocks only cover mechanisms with the corresponding setting. Does not change Sodium terrain rendering.",
   "slopium.distant_geometry": "DH geometry culling",
   "slopium.distant_geometry.tooltip": "Skips invisible groups of faces in DH 3.3.3 and 3.5.0 with OpenGL and no shader pack. Camera culling also checks for a wall filling the view. Rejoin the world after enabling to include previously loaded meshes.",
   "slopium.generator_unavailable": "Generation pauses with active Iris shaders, Oculus, another generator or an incompatible framebuffer. Disable shader packs in Iris."
